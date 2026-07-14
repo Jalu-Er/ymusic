@@ -5,6 +5,8 @@ import logging
 import signal
 import sys
 
+from ymusic.config import Configuration, load_config, resolve_config_path
+
 logger = logging.getLogger("ymusic")
 
 
@@ -12,13 +14,13 @@ class Application:
     """Manages the lifecycle and dependencies of the ymusic application."""
 
     def __init__(self) -> None:
-        """Initialize the application container."""
+        """Initialize the application container with fallback logging."""
         self._running: bool = False
         self._shutdown_event: asyncio.Event = asyncio.Event()
         self._background_tasks: set[asyncio.Task[None]] = set()
+        self.config: Configuration | None = None
 
-    def _setup_logging(self) -> None:
-        """Initialize logging infrastructure."""
+        # Setup fallback stream logging for early startup phase
         if not logger.handlers:
             handler = logging.StreamHandler(sys.stderr)
             formatter = logging.Formatter(
@@ -28,13 +30,53 @@ class Application:
             handler.setFormatter(formatter)
             logger.addHandler(handler)
             logger.setLevel(logging.INFO)
-        logger.info("Logging initialized.")
+
+    def _setup_logging(self) -> None:
+        """Initialize logging infrastructure based on loaded configuration."""
+        if self.config is None:
+            return
+
+        # Clear existing handlers to reconfigure
+        for handler in list(logger.handlers):
+            logger.removeHandler(handler)
+
+        level = getattr(logging, self.config.logging.level.upper(), logging.INFO)
+        log_file = self.config.logging.file_path
+
+        # Setup log file
+        try:
+            log_file.parent.mkdir(parents=True, exist_ok=True)
+            file_handler = logging.FileHandler(log_file, encoding="utf-8")
+            file_formatter = logging.Formatter(
+                "%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+                datefmt="%Y-%m-%d %H:%M:%S",
+            )
+            file_handler.setFormatter(file_formatter)
+            logger.addHandler(file_handler)
+        except Exception as e:
+            sys.stderr.write(f"Failed to configure file logger: {e}\n")
+
+        # Setup console logging
+        stream_handler = logging.StreamHandler(sys.stderr)
+        stream_formatter = logging.Formatter(
+            "%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+        )
+        stream_handler.setFormatter(stream_formatter)
+        logger.addHandler(stream_handler)
+
+        logger.setLevel(level)
+        logger.info(
+            "Logging initialized (level=%s, file=%s).",
+            self.config.logging.level,
+            log_file,
+        )
 
     def _load_configuration(self) -> None:
         """Load configuration. Creates default config if none exists."""
         logger.info("Loading configuration...")
-        # Placeholder for configuration loading
-        logger.info("Configuration loaded.")
+        self.config = load_config()
+        logger.info("Configuration loaded successfully from %s.", resolve_config_path())
 
     def _verify_runtime_dependencies(self) -> None:
         """Verify required external runtime dependencies (e.g. mpv, yt-dlp)."""
@@ -63,8 +105,8 @@ class Application:
     async def startup(self) -> None:
         """Execute the startup sequence."""
         logger.info("Starting ymusic...")
-        self._setup_logging()
         self._load_configuration()
+        self._setup_logging()
         self._verify_runtime_dependencies()
         self._initialize_infrastructure()
         self._initialize_services()
