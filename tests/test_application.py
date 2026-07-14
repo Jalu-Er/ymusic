@@ -8,11 +8,16 @@ from pytest_mock import MockerFixture
 
 from ymusic.app.application import Application
 from ymusic.app.main import main
+from ymusic.config import Configuration
 
 
 @pytest.mark.asyncio
 async def test_application_lifecycle(mocker: MockerFixture) -> None:
     """Test that all startup steps and shutdown steps execute in sequence."""
+    # Patch load_config to prevent side-effects on real user config files
+    mock_config = Configuration()
+    mocker.patch("ymusic.app.application.load_config", return_value=mock_config)
+
     app = Application()
 
     # Spies
@@ -34,6 +39,7 @@ async def test_application_lifecycle(mocker: MockerFixture) -> None:
     assert init_services_spy.call_count == 1
     assert init_ui_spy.call_count == 1
     assert app._running is True
+    assert app.config == mock_config
 
     # Call shutdown
     await app.shutdown()
