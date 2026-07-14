@@ -1,0 +1,328 @@
+# Project State
+
+Last Updated:
+Goal 5 — Search Domain & Search Service
+
+Project Status:
+Active Development
+
+Current Milestone:
+0.1
+
+Repository:
+https://github.com/Jalu-Er/ymusic
+
+Default Branch:
+main
+
+Current Development Branch:
+feature/goal-05-search
+
+---
+
+# Project Summary
+
+ymusic is a lightweight terminal-based YouTube music player designed for Linux.
+
+The project prioritizes:
+
+- simplicity
+- low resource usage
+- keyboard-first interaction
+- maintainable architecture
+- clean engineering practices
+
+Current technology choices:
+
+- Python 3.14
+- Textual
+- yt-dlp
+- mpv
+- uv
+- Ruff
+- BasedPyright
+- pytest
+
+---
+
+# Completed Goals
+
+## Goal 1
+
+Repository initialization
+
+Completed:
+
+- Git repository
+- pyproject.toml
+- project structure
+- tooling
+- testing infrastructure
+
+Status:
+
+Completed
+
+---
+
+## Goal 2
+
+Application Skeleton
+
+Completed:
+
+- Application lifecycle
+- CLI entrypoint
+- startup
+- shutdown
+- signal handling
+
+Status:
+
+Completed
+
+---
+
+## Goal 3
+
+Configuration System
+
+Completed:
+
+- TOML configuration
+- dataclass configuration models
+- validation
+- XDG path resolution
+
+Status:
+
+Completed
+
+---
+
+## Goal 4
+
+Terminal UI Skeleton
+
+Completed:
+
+- Textual application
+- static layout
+- keyboard bindings
+- placeholder widgets
+- responsive layout
+
+Status:
+
+Completed
+
+---
+
+## Goal 5
+
+Search Domain
+
+Completed:
+
+- SearchResult model
+- SearchService
+- yt-dlp integration
+- async execution
+- timeout
+- cancellation
+- validation
+- unit tests
+
+Status:
+
+Completed
+
+---
+
+## Goal 6
+
+UI ↔ Search Integration
+
+Completed:
+
+- Search input widget focus
+- Input submission event handling
+- Asynchronous search execution via SearchService
+- Loading state in search results panel
+- Result rendering (SearchResultItem component)
+- Empty query handling & empty results state
+- Error handling with user notification and UI message
+- Search cancellation when a newer search begins
+- Comprehensive unit/integration tests for UI search flows
+
+Status:
+
+Completed
+
+---
+
+# Current Architecture
+
+Application
+
+↓
+
+Configuration
+
+↓
+
+UI
+
+↓
+
+Search Service
+
+Playback is NOT connected.
+
+UI is connected to Search.
+
+Playback does NOT exist yet.
+
+---
+
+# Existing Packages
+
+src/ymusic/
+
+- app/
+- config/
+- search/
+- ui/
+
+No additional packages should be introduced unless required by a milestone.
+
+---
+
+# Implemented Features
+
+Application lifecycle
+
+Configuration loading
+
+Textual UI skeleton
+
+YouTube search
+
+Typed SearchResult model
+
+Async search execution
+
+Validation
+
+Testing infrastructure
+
+---
+
+# Not Implemented Yet
+
+Playback
+
+mpv integration
+
+Queue
+
+Playlist
+
+Lyrics
+
+Synchronized lyrics
+
+History
+
+Favorites
+
+Cache
+
+Persistence
+
+Downloads
+
+Theme customization
+
+Configuration editor
+
+Plugin system
+
+Streaming controls
+
+Volume control
+
+Progress updates
+
+Background tasks
+
+---
+
+# Architectural Principles
+
+Always follow:
+
+- YAGNI
+- Scope Discipline
+- UI Separation
+- No Placeholder Code
+
+Avoid speculative architecture.
+
+Do not implement future milestones early.
+
+Keep packages cohesive.
+
+Keep dependencies minimal.
+
+---
+
+# Current Entry Point
+
+CLI:
+
+ymusic
+
+Python:
+
+ymusic.app.main
+
+---
+
+# Quality Gates
+
+Every goal must pass:
+
+- uv sync
+- ruff check
+- ruff format --check
+- basedpyright
+- pytest
+
+No goal is considered complete until all quality gates pass.
+
+---
+
+# Git Workflow
+
+Use feature branches.
+
+Use Conventional Commits.
+
+Push after every completed goal.
+
+Do not develop directly on main.
+
+---
+
+# Current Focus
+
+Next Goal:
+
+Goal 7
+
+Playback Engine & mpv Integration
+
+Only implement what is required by Goal 7.
+
+Nothing beyond that.

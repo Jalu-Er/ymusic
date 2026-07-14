@@ -1,8 +1,13 @@
 """Tests for the ymusic terminal user interface skeleton."""
 
-import pytest
-from textual.widgets import Input, Static
+import asyncio
 
+import pytest
+from pytest_mock import MockerFixture
+from textual.widgets import Input, Label, ListView, Static
+
+from ymusic.search.model import SearchResult
+from ymusic.search.service import SearchService
 from ymusic.ui.app import YMusicApp
 
 
@@ -67,3 +72,130 @@ async def test_ui_action_placeholders() -> None:
         pilot.app.action_remove_from_queue()
         pilot.app.action_shuffle()
         pilot.app.action_repeat()
+
+
+@pytest.mark.asyncio
+async def test_ui_search_success(mocker: MockerFixture) -> None:
+    """Test that submitting a query displays results successfully."""
+    mock_service = mocker.MagicMock(spec=SearchService)
+    mock_service.search = mocker.AsyncMock(
+        return_value=[
+            SearchResult("id1", "My Title", "My Artist", 150, "http://youtube.com/id1")
+        ]
+    )
+
+    app = YMusicApp(search_service=mock_service)
+    async with app.run_test() as pilot:
+        search_input = pilot.app.query_one("#search-input", Input)
+        assert pilot.app.focused == search_input
+
+        search_input.value = "test search"
+        await pilot.press("enter")
+        await pilot.pause(0.1)
+
+        mock_service.search.assert_called_once_with("test search")
+
+        results_list = pilot.app.query_one("#search-results", ListView)
+        assert len(results_list.children) == 1
+        item = results_list.children[0]
+        assert "My Title - My Artist [2:30]" in str(item.query_one(Label).content)
+
+
+@pytest.mark.asyncio
+async def test_ui_search_empty_query(mocker: MockerFixture) -> None:
+    """Test that submitting an empty query resets results to default."""
+    mock_service = mocker.MagicMock(spec=SearchService)
+    app = YMusicApp(search_service=mock_service)
+    async with app.run_test() as pilot:
+        search_input = pilot.app.query_one("#search-input", Input)
+        search_input.value = ""
+        await pilot.press("enter")
+        await pilot.pause(0.01)
+
+        mock_service.search.assert_not_called()
+
+        results_list = pilot.app.query_one("#search-results", ListView)
+        assert len(results_list.children) == 1
+        first_child = results_list.children[0]
+        assert "No search results" in str(first_child.query_one(Label).content)
+
+
+@pytest.mark.asyncio
+async def test_ui_search_no_results(mocker: MockerFixture) -> None:
+    """Test that empty search results list displays 'No search results found.'."""
+    mock_service = mocker.MagicMock(spec=SearchService)
+    mock_service.search = mocker.AsyncMock(return_value=[])
+
+    app = YMusicApp(search_service=mock_service)
+    async with app.run_test() as pilot:
+        search_input = pilot.app.query_one("#search-input", Input)
+        search_input.value = "empty search"
+        await pilot.press("enter")
+        await pilot.pause(0.05)
+
+        results_list = pilot.app.query_one("#search-results", ListView)
+        assert len(results_list.children) == 1
+        first_child = results_list.children[0]
+        assert "No search results found." in str(first_child.query_one(Label).content)
+
+
+@pytest.mark.asyncio
+async def test_ui_search_error(mocker: MockerFixture) -> None:
+    """Test that search failure displays user-friendly error message."""
+    mock_service = mocker.MagicMock(spec=SearchService)
+    mock_service.search = mocker.AsyncMock(side_effect=RuntimeError("Connection lost"))
+
+    app = YMusicApp(search_service=mock_service)
+    async with app.run_test() as pilot:
+        search_input = pilot.app.query_one("#search-input", Input)
+        search_input.value = "fail search"
+        await pilot.press("enter")
+        await pilot.pause(0.05)
+
+        results_list = pilot.app.query_one("#search-results", ListView)
+        assert len(results_list.children) == 1
+        first_child = results_list.children[0]
+        assert "Error: Failed to retrieve search results." in str(
+            first_child.query_one(Label).content
+        )
+
+
+@pytest.mark.asyncio
+async def test_ui_search_cancellation(mocker: MockerFixture) -> None:
+    """Test that initiating a new search cancels the previous one."""
+    mock_service = mocker.MagicMock(spec=SearchService)
+
+    async def slow_search(query: str) -> list[SearchResult]:
+        await asyncio.sleep(2)
+        return [SearchResult("id1", "Slow", "Slow Artist", 100, "url1")]
+
+    async def fast_search(query: str) -> list[SearchResult]:
+        return [SearchResult("id2", "Fast", "Fast Artist", 200, "url2")]
+
+    async def mock_search_impl(query: str) -> list[SearchResult]:
+        if query == "slow":
+            return await slow_search(query)
+        else:
+            return await fast_search(query)
+
+    mock_service.search = mocker.AsyncMock(side_effect=mock_search_impl)
+
+    app = YMusicApp(search_service=mock_service)
+    async with app.run_test() as pilot:
+        search_input = pilot.app.query_one("#search-input", Input)
+
+        search_input.value = "slow"
+        await pilot.press("enter")
+        await pilot.pause(0.02)
+
+        results_list = pilot.app.query_one("#search-results", ListView)
+        first_child = results_list.children[0]
+        assert "Searching..." in str(first_child.query_one(Label).content)
+
+        search_input.value = "fast"
+        await pilot.press("enter")
+        await pilot.pause(0.05)
+
+        assert len(results_list.children) == 1
+        second_child = results_list.children[0]
+        assert "Fast - Fast Artist [3:20]" in str(second_child.query_one(Label).content)

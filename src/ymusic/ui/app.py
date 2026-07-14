@@ -1,14 +1,34 @@
 """Textual terminal user interface for ymusic."""
 
+import asyncio
 import logging
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Container, Horizontal, Vertical
 from textual.widgets import Footer, Header, Input, Label, ListItem, ListView, Static
 
+from ymusic.search.model import SearchResult
+from ymusic.search.service import SearchService
+
 logger = logging.getLogger("ymusic")
+
+
+class SearchResultItem(ListItem):
+    """A ListItem representing a single search result."""
+
+    def __init__(self, result: SearchResult) -> None:
+        """Initialize the item with the SearchResult."""
+        super().__init__()
+        self.result = result
+
+    def compose(self) -> ComposeResult:
+        """Compose the layout of the item."""
+        mins, secs = divmod(self.result.duration, 60)
+        dur_str = f"{mins}:{secs:02d}"
+        text = f"{self.result.title} - {self.result.artist} [{dur_str}]"
+        yield Label(text)
 
 
 class YMusicApp(App[None]):
@@ -16,6 +36,21 @@ class YMusicApp(App[None]):
 
     TITLE = "ymusic"
     SUB_TITLE = "YouTube Music Player"
+
+    def __init__(
+        self,
+        search_service: SearchService | None = None,
+        *args: Any,  # noqa: ANN401
+        **kwargs: Any,  # noqa: ANN401
+    ) -> None:
+        """Initialize YMusicApp with a search service."""
+        super().__init__(*args, **kwargs)
+        self.search_service = search_service
+        self._current_search_task: asyncio.Task[None] | None = None
+
+    def on_mount(self) -> None:
+        """Called when the app is mounted."""
+        self.query_one("#search-input").focus()
 
     # CSS styling for the widgets and layout grid
     CSS: ClassVar[str] = """
@@ -127,6 +162,64 @@ class YMusicApp(App[None]):
     def action_focus_search(self) -> None:
         """Focus the search input field."""
         self.query_one("#search-input").focus()
+
+    async def on_input_submitted(self, event: Input.Submitted) -> None:
+        """Handle search input submission."""
+        if event.input.id == "search-input":
+            query = event.value.strip()
+            self.perform_search(query)
+
+    def perform_search(self, query: str) -> None:
+        """Trigger an asynchronous search, cancelling any active search first."""
+        if self._current_search_task and not self._current_search_task.done():
+            self._current_search_task.cancel()
+            logger.info("Cancelled previous search task.")
+
+        self._current_search_task = asyncio.create_task(self._search_flow(query))
+
+    async def _search_flow(self, query: str) -> None:
+        """Execute the search and update the UI accordingly."""
+        results_list = self.query_one("#search-results", ListView)
+
+        if not query:
+            results_list.clear()
+            results_list.append(ListItem(Label("No search results")))
+            return
+
+        # 1. Show loading state
+        results_list.clear()
+        results_list.append(ListItem(Label("Searching...")))
+
+        if not self.search_service:
+            logger.warning("Search service not initialized.")
+            results_list.clear()
+            results_list.append(
+                ListItem(Label("Error: Search service not initialized."))
+            )
+            return
+
+        try:
+            # 2. Run the search
+            results = await self.search_service.search(query)
+
+            # 3. Render results or empty state
+            results_list.clear()
+            if not results:
+                results_list.append(ListItem(Label("No search results found.")))
+            else:
+                for result in results:
+                    results_list.append(SearchResultItem(result))
+
+        except asyncio.CancelledError:
+            logger.info("Search flow for '%s' was cancelled.", query)
+            raise
+        except Exception as e:
+            logger.exception("Search failed for '%s': %s", query, e)
+            results_list.clear()
+            results_list.append(
+                ListItem(Label("Error: Failed to retrieve search results."))
+            )
+            self.notify("Search failed. Please try again.", severity="error")
 
     def action_toggle_lyrics(self) -> None:
         """Toggle the visibility of the lyrics panel."""
