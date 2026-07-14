@@ -626,4 +626,15 @@ Then stop and wait for the next goal.
 
 Never begin the next goal automatically.
 
+
+# YAGNI Policy
+
+Do not introduce abstractions, extension points, placeholder methods,
+empty interfaces, or future-oriented architecture unless they are
+required by the current milestone.
+
+Every module, class, and function should have an immediate purpose.
+
+Avoid speculative design.
+
 # End of Document
