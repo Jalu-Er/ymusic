@@ -637,4 +637,20 @@ Every module, class, and function should have an immediate purpose.
 
 Avoid speculative design.
 
+# No Placeholder Code
+
+Do not introduce placeholder production code.
+
+Avoid:
+
+- pass
+- TODO implementations
+- NotImplementedError used as future placeholders
+- Empty production classes
+- Empty production methods
+
+If a future feature is not part of the current goal, omit it entirely.
+
+Production code should always provide real value for the current milestone.
+
 # End of Document
