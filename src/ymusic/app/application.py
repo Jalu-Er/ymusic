@@ -6,6 +6,7 @@ import signal
 import sys
 
 from ymusic.config import Configuration, load_config, resolve_config_path
+from ymusic.ui.app import YMusicApp
 
 logger = logging.getLogger("ymusic")
 
@@ -19,6 +20,7 @@ class Application:
         self._shutdown_event: asyncio.Event = asyncio.Event()
         self._background_tasks: set[asyncio.Task[None]] = set()
         self.config: Configuration | None = None
+        self.ui_app: YMusicApp | None = None
 
         # Setup fallback stream logging for early startup phase
         if not logger.handlers:
@@ -99,7 +101,7 @@ class Application:
     def _initialize_ui(self) -> None:
         """Initialize user interface (e.g. Textual screen)."""
         logger.info("Initializing user interface...")
-        # Placeholder for UI initialization
+        self.ui_app = YMusicApp()
         logger.info("User interface initialized.")
 
     async def startup(self) -> None:
@@ -121,6 +123,10 @@ class Application:
 
         logger.info("Shutting down ymusic gracefully...")
         self._running = False
+
+        # Exits the Textual App if it is still running
+        if self.ui_app is not None and self.ui_app.is_running:
+            self.ui_app.exit()
 
         # Future teardown steps:
         # 1. Stop background tasks
@@ -152,14 +158,16 @@ class Application:
                 # Signal handlers are not implemented on Windows event loops
                 pass
 
-        logger.info("Running application loop. Press Ctrl+C to exit.")
+        logger.info("Running application loop.")
         try:
-            # Wait until the shutdown event is set (graceful shutdown)
-            await self._shutdown_event.wait()
-        except asyncio.CancelledError:
-            logger.info("Main loop task cancelled.")
-            await self.shutdown()
+            # Run the Textual App asynchronously (blocks until UI exits)
+            if self.ui_app is not None:
+                await self.ui_app.run_async()
+        except Exception as e:
+            logger.exception("Error in UI event loop: %s", e)
         finally:
+            await self.shutdown()
+
             # Cleanup signal handlers
             for sig in (signal.SIGINT, signal.SIGTERM):
                 try:
