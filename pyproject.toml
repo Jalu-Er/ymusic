@@ -24,6 +24,9 @@ dependencies = [
     "yt-dlp>=2025.1.26",
 ]
 
+[project.scripts]
+ymusic = "ymusic.app.main:main"
+
 [dependency-groups]
 dev = [
     "pytest>=8.0.0",
