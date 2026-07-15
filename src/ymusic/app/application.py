@@ -6,6 +6,7 @@ import signal
 import sys
 
 from ymusic.config import Configuration, load_config, resolve_config_path
+from ymusic.playback.service import PlaybackService
 from ymusic.search.service import SearchService
 from ymusic.ui.app import YMusicApp
 
@@ -22,6 +23,7 @@ class Application:
         self._background_tasks: set[asyncio.Task[None]] = set()
         self.config: Configuration | None = None
         self.search_service: SearchService | None = None
+        self.playback_service: PlaybackService | None = None
         self.ui_app: YMusicApp | None = None
 
         # Setup fallback stream logging for early startup phase
@@ -98,6 +100,7 @@ class Application:
         """Initialize application services (e.g. search, playback, lyrics)."""
         logger.info("Initializing application services...")
         self.search_service = SearchService()
+        self.playback_service = PlaybackService()
         logger.info("Application services initialized.")
 
     def _initialize_ui(self) -> None:
@@ -135,6 +138,8 @@ class Application:
         # 2. Save configuration
         # 3. Save history
         # 4. Close playback backend
+        if self.playback_service:
+            await self.playback_service.stop()
         # 5. Release resources
 
         self._shutdown_event.set()

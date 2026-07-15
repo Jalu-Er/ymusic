@@ -161,6 +161,26 @@ Completed
 
 ---
 
+## Goal 7
+
+Playback Engine
+
+Completed:
+
+- PlaybackState model (idle, starting, playing, stopping, failed)
+- PlaybackService implementing mpv backend
+- Asynchronous mpv process lifecycle management
+- Safe startup timeout and early crash checks
+- Graceful shutdown and process termination via SIGTERM, falling back to SIGKILL if timeout is reached (2.0s)
+- Comprehensive test coverage for playback service, lifecycle states, missing executable, and cancellation
+- PlaybackService integrated into Application lifecycle for cleanup on exit
+
+Status:
+
+Completed
+
+---
+
 # Current Architecture
 
 Application
@@ -177,11 +197,11 @@ UI
 
 Search Service
 
+Playback Service (exists, not connected to UI)
+
 Playback is NOT connected.
 
 UI is connected to Search.
-
-Playback does NOT exist yet.
 
 ---
 
@@ -192,6 +212,7 @@ src/ymusic/
 - app/
 - config/
 - search/
+- playback/
 - ui/
 
 No additional packages should be introduced unless required by a milestone.
@@ -319,10 +340,10 @@ Do not develop directly on main.
 
 Next Goal:
 
-Goal 7
+Goal 8
 
-Playback Engine & mpv Integration
+UI ↔ Playback Integration
 
-Only implement what is required by Goal 7.
+Only implement what is required by Goal 8.
 
 Nothing beyond that.
