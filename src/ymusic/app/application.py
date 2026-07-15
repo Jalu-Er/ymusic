@@ -6,7 +6,9 @@ import signal
 import sys
 
 from ymusic.config import Configuration, load_config, resolve_config_path
+from ymusic.playback.model import PlaybackState
 from ymusic.playback.service import PlaybackService
+from ymusic.search.model import SearchResult
 from ymusic.search.service import SearchService
 from ymusic.ui.app import YMusicApp
 
@@ -106,8 +108,28 @@ class Application:
     def _initialize_ui(self) -> None:
         """Initialize user interface (e.g. Textual screen)."""
         logger.info("Initializing user interface...")
-        self.ui_app = YMusicApp(search_service=self.search_service)
+        self.ui_app = YMusicApp(
+            search_service=self.search_service,
+            play_callback=self._play_song,
+            state_provider=lambda: (
+                self.playback_service.state
+                if self.playback_service
+                else PlaybackState.IDLE
+            ),
+        )
         logger.info("User interface initialized.")
+
+    async def _play_song(self, result: SearchResult) -> None:
+        """Handle playback requests from the UI by calling PlaybackService."""
+        if not self.playback_service:
+            logger.warning("Playback service not initialized.")
+            return
+
+        logger.info("Application playing song: %s (%s)", result.title, result.url)
+        try:
+            await self.playback_service.play(result.url)
+        except Exception as e:
+            logger.exception("Failed to play song '%s': %s", result.title, e)
 
     async def startup(self) -> None:
         """Execute the startup sequence."""

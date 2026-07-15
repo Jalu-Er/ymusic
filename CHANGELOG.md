@@ -13,3 +13,13 @@ All notable changes to this project will be documented in this file.
 - Implemented process cleanup fallback to SIGKILL if termination hangs (timeout of 2.0s).
 - Wired `PlaybackService` into `Application` lifecycle for clean startup and shutdown.
 - Created `tests/test_playback.py` providing unit tests with mocked subprocess creation verifying successful start, startup crash, missing executable, cleanup, and state transitions.
+
+## [Goal 8] — 2026-07-15
+
+### Added
+- Integrated `YMusicApp` UI with `PlaybackService` using asynchronous callback hooks.
+- Implemented user selection handling in the search results `ListView`. Selecting an item and pressing Enter/clicking triggers playback.
+- Added status polling and rendering in the now-playing UI panel. It displays states: "Playing", "Starting", "Stopped", "Failed" along with song title/artist.
+- Implemented graceful previous playback replacement that safely terminates old instances to prevent resource/zombie process leaks.
+- Added full integration tests in `tests/test_ui.py` validating play callbacks, starting/playing states, and error resilience.
+

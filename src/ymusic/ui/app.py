@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Any, ClassVar
 
 from textual.app import App, ComposeResult
@@ -9,6 +10,7 @@ from textual.binding import Binding, BindingType
 from textual.containers import Container, Horizontal, Vertical
 from textual.widgets import Footer, Header, Input, Label, ListItem, ListView, Static
 
+from ymusic.playback.model import PlaybackState
 from ymusic.search.model import SearchResult
 from ymusic.search.service import SearchService
 
@@ -40,17 +42,23 @@ class YMusicApp(App[None]):
     def __init__(
         self,
         search_service: SearchService | None = None,
+        play_callback: Callable[[SearchResult], Awaitable[None]] | None = None,
+        state_provider: Callable[[], PlaybackState] | None = None,
         *args: Any,  # noqa: ANN401
         **kwargs: Any,  # noqa: ANN401
     ) -> None:
         """Initialize YMusicApp with a search service."""
         super().__init__(*args, **kwargs)
         self.search_service = search_service
+        self.play_callback = play_callback
+        self.state_provider = state_provider
         self._current_search_task: asyncio.Task[None] | None = None
+        self._current_song: SearchResult | None = None
 
     def on_mount(self) -> None:
         """Called when the app is mounted."""
         self.query_one("#search-input").focus()
+        self.set_interval(0.2, self._update_status)
 
     # CSS styling for the widgets and layout grid
     CSS: ClassVar[str] = """
@@ -220,6 +228,38 @@ class YMusicApp(App[None]):
                 ListItem(Label("Error: Failed to retrieve search results."))
             )
             self.notify("Search failed. Please try again.", severity="error")
+
+    async def on_list_view_selected(self, event: ListView.Selected) -> None:
+        """Handle selection of a search result."""
+        if event.list_view.id == "search-results":
+            item = event.item
+            if isinstance(item, SearchResultItem):
+                self._current_song = item.result
+                if self.play_callback:
+                    try:
+                        await self.play_callback(item.result)
+                    except Exception as e:
+                        logger.error("Error executing playback callback: %s", e)
+
+    def _update_status(self) -> None:
+        """Update the now-playing status text based on playback state."""
+        state = self.state_provider() if self.state_provider else PlaybackState.IDLE
+        status_widget = self.query_one("#now-playing-info", Static)
+
+        if state == PlaybackState.PLAYING and self._current_song:
+            status_widget.update(
+                f"Playing: {self._current_song.title} - {self._current_song.artist}"
+            )
+        elif state == PlaybackState.STARTING and self._current_song:
+            status_widget.update(
+                f"Starting: {self._current_song.title} - {self._current_song.artist}"
+            )
+        elif state == PlaybackState.FAILED:
+            status_widget.update("Failed")
+        elif state == PlaybackState.STOPPING:
+            status_widget.update("Stopped")
+        else:
+            status_widget.update("Stopped")
 
     def action_toggle_lyrics(self) -> None:
         """Toggle the visibility of the lyrics panel."""

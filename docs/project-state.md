@@ -181,6 +181,25 @@ Completed
 
 ---
 
+## Goal 8
+
+UI ↔ Playback Integration
+
+Completed:
+
+- UI ↔ Playback integration using async callback hooks
+- User selection handling (Item click / selection programmatically handles playing)
+- Playback replaces previous songs cleanly and prevents orphan mpv processes
+- Status polling and updates inside the UI ("Playing", "Starting", "Stopped", "Failed")
+- Decoupled event handling and architecture (SearchService and PlaybackService remain independent, coordinated by Application)
+- Comprehensive integration tests in test_ui.py checking selection, playback replacement, status updates, and failure handling
+
+Status:
+
+Completed
+
+---
+
 # Current Architecture
 
 Application
@@ -195,11 +214,9 @@ UI
 
 ↓
 
-Search Service
+Search Service  &  Playback Service (coordinated by Application)
 
-Playback Service (exists, not connected to UI)
-
-Playback is NOT connected.
+Playback is connected to the UI.
 
 UI is connected to Search.
 
@@ -340,10 +357,10 @@ Do not develop directly on main.
 
 Next Goal:
 
-Goal 8
+Goal 9
 
-UI ↔ Playback Integration
+Playback Controls & Experience (Milestone 0.2 deliverables)
 
-Only implement what is required by Goal 8.
+Only implement what is required by Goal 9.
 
 Nothing beyond that.

@@ -653,4 +653,20 @@ If a future feature is not part of the current goal, omit it entirely.
 
 Production code should always provide real value for the current milestone.
 
+## Dependency Rule
+
+Dependencies must always point inward.
+
+Application may coordinate services.
+
+UI may depend on service interfaces.
+
+Services must never depend on UI.
+
+Services must never depend on each other unless explicitly required by the architecture.
+
+Avoid circular dependencies.
+
+Never introduce bidirectional imports.
+
 # End of Document

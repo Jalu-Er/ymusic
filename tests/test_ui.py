@@ -6,6 +6,7 @@ import pytest
 from pytest_mock import MockerFixture
 from textual.widgets import Input, Label, ListView, Static
 
+from ymusic.playback.model import PlaybackState
 from ymusic.search.model import SearchResult
 from ymusic.search.service import SearchService
 from ymusic.ui.app import YMusicApp
@@ -199,3 +200,93 @@ async def test_ui_search_cancellation(mocker: MockerFixture) -> None:
         assert len(results_list.children) == 1
         second_child = results_list.children[0]
         assert "Fast - Fast Artist [3:20]" in str(second_child.query_one(Label).content)
+
+
+@pytest.mark.asyncio
+async def test_ui_select_and_play_success(mocker: MockerFixture) -> None:
+    """Test that selecting a search result and pressing Enter starts playback."""
+    mock_search = mocker.MagicMock(spec=SearchService)
+    mock_search.search = mocker.AsyncMock(
+        return_value=[
+            SearchResult("id1", "My Title", "My Artist", 150, "http://youtube.com/id1")
+        ]
+    )
+
+    mock_play_callback = mocker.AsyncMock()
+    playback_state = PlaybackState.STARTING
+
+    def get_state() -> PlaybackState:
+        return playback_state
+
+    app = YMusicApp(
+        search_service=mock_search,
+        play_callback=mock_play_callback,
+        state_provider=get_state,
+    )
+
+    async with app.run_test() as pilot:
+        search_input = pilot.app.query_one("#search-input", Input)
+        search_input.value = "test query"
+        await pilot.press("enter")
+        await pilot.pause(0.1)
+
+        results_list = pilot.app.query_one("#search-results", ListView)
+        assert len(results_list.children) == 1
+
+        results_list.index = 0
+        results_list.action_select_cursor()
+        await pilot.pause(0.05)
+
+        mock_play_callback.assert_called_once()
+        called_result = mock_play_callback.call_args[0][0]
+        assert called_result.id == "id1"
+        assert called_result.title == "My Title"
+
+        pilot.app._update_status()
+        now_playing = pilot.app.query_one("#now-playing-info", Static)
+        assert "Starting: My Title - My Artist" in now_playing.content
+
+        # Change state to PLAYING and check update
+        playback_state = PlaybackState.PLAYING
+        pilot.app._update_status()
+        assert "Playing: My Title - My Artist" in now_playing.content
+
+
+@pytest.mark.asyncio
+async def test_ui_play_failure(mocker: MockerFixture) -> None:
+    """Test that playback failure updates status to Failed."""
+    mock_search = mocker.MagicMock(spec=SearchService)
+    mock_search.search = mocker.AsyncMock(
+        return_value=[
+            SearchResult("id1", "My Title", "My Artist", 150, "http://youtube.com/id1")
+        ]
+    )
+
+    playback_state = PlaybackState.STARTING
+    mock_play_callback = mocker.AsyncMock(side_effect=RuntimeError("mpv error"))
+
+    app = YMusicApp(
+        search_service=mock_search,
+        play_callback=mock_play_callback,
+        state_provider=lambda: playback_state,
+    )
+
+    async with app.run_test() as pilot:
+        search_input = pilot.app.query_one("#search-input", Input)
+        search_input.value = "test"
+        await pilot.press("enter")
+        await pilot.pause(0.1)
+
+        results_list = pilot.app.query_one("#search-results", ListView)
+        results_list.index = 0
+        results_list.action_select_cursor()
+        await pilot.pause(0.05)
+
+        mock_play_callback.assert_called_once()
+
+        # Simulate state transition to FAILED due to callback error
+        playback_state = PlaybackState.FAILED
+        pilot.app._update_status()
+
+        now_playing = pilot.app.query_one("#now-playing-info", Static)
+        assert now_playing.content == "Failed"
