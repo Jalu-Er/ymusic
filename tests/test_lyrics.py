@@ -1,13 +1,15 @@
 """Tests for the ymusic lyrics subsystem.
 
-Covers metadata normalization, service retry behavior,
-provider fallback, and real-world regression cases.
+Covers metadata normalization, service retry behavior, HTTP request
+timeout handling, DNS failure/connection refused handling, and real-world
+regression cases using mock provider requests.
 """
 
 import json
-import urllib.error
-import urllib.request
+import socket
+from typing import Any
 
+import httpx
 import pytest
 from pytest_mock import MockerFixture
 
@@ -196,7 +198,7 @@ class TestBuildLookupVariants:
         ) in variants
 
 
-# ── Service Tests ────────────────────────────────────────────────
+# ── Service Tests with Mocks ─────────────────────────────────────
 
 
 def _make_lrclib_response(
@@ -204,40 +206,37 @@ def _make_lrclib_response(
     artist: str = "Artist",
     title: str = "Song",
     plain: str = "Lyrics text here.",
-) -> bytes:
-    """Build a mock LRCLIB search response."""
-    return json.dumps(
-        [
-            {
-                "id": 1,
-                "trackName": title,
-                "artistName": artist,
-                "plainLyrics": plain,
-                "syncedLyrics": None,
-            }
-        ]
-    ).encode("utf-8")
-
-
-def _make_empty_response() -> bytes:
-    """Build an empty LRCLIB search response."""
-    return b"[]"
+) -> list[dict[str, Any]]:
+    """Build a mock LRCLIB search response payload."""
+    return [
+        {
+            "id": 1,
+            "trackName": title,
+            "artistName": artist,
+            "plainLyrics": plain,
+            "syncedLyrics": None,
+        }
+    ]
 
 
 @pytest.mark.asyncio
 async def test_service_success(mocker: MockerFixture) -> None:
-    """Test successful lyrics lookup."""
+    """Test successful lyrics lookup using httpx.AsyncClient."""
     service = LyricsService()
 
-    mock_response = mocker.MagicMock()
-    mock_response.read.return_value = _make_lrclib_response(
-        artist="Radiohead",
-        title="Creep",
-        plain="When you were here before...",
+    mock_resp = mocker.MagicMock(spec=httpx.Response)
+    mock_resp.status_code = 200
+    mock_resp.text = json.dumps(
+        _make_lrclib_response(
+            artist="Radiohead",
+            title="Creep",
+            plain="When you were here before...",
+        )
     )
-    mock_response.__enter__ = mocker.Mock(return_value=mock_response)
-    mock_response.__exit__ = mocker.Mock(return_value=False)
-    mocker.patch("urllib.request.urlopen", return_value=mock_response)
+    mock_resp.raise_for_status = mocker.Mock()
+
+    mock_get = mocker.patch("httpx.AsyncClient.get", new_callable=mocker.AsyncMock)
+    mock_get.return_value = mock_resp
 
     lyrics = await service.get_lyrics("Radiohead", "Creep")
 
@@ -246,135 +245,208 @@ async def test_service_success(mocker: MockerFixture) -> None:
     assert lyrics.artist == "Radiohead"
     assert lyrics.title == "Creep"
     assert "When you were here" in lyrics.text
+    mock_get.assert_called_once()
 
 
 @pytest.mark.asyncio
 async def test_service_not_found(mocker: MockerFixture) -> None:
-    """Test lookup when no lyrics exist."""
+    """Test lookup when no lyrics exist (returns empty array)."""
     service = LyricsService()
 
-    mock_response = mocker.MagicMock()
-    mock_response.read.return_value = _make_empty_response()
-    mock_response.__enter__ = mocker.Mock(return_value=mock_response)
-    mock_response.__exit__ = mocker.Mock(return_value=False)
-    mocker.patch("urllib.request.urlopen", return_value=mock_response)
+    mock_resp = mocker.MagicMock(spec=httpx.Response)
+    mock_resp.status_code = 200
+    mock_resp.text = "[]"
+    mock_resp.raise_for_status = mocker.Mock()
+
+    mock_get = mocker.patch("httpx.AsyncClient.get", new_callable=mocker.AsyncMock)
+    mock_get.return_value = mock_resp
 
     with pytest.raises(LyricsNotFoundError):
         await service.get_lyrics("Nonexistent", "Song")
 
 
 @pytest.mark.asyncio
-async def test_service_http_error(mocker: MockerFixture) -> None:
-    """Test lookup when HTTP 500 occurs."""
+async def test_service_http_404_error(mocker: MockerFixture) -> None:
+    """Test lookup returns HTTP 404 (immediate fail, no retry)."""
     service = LyricsService()
 
-    mock_err = urllib.error.HTTPError(
-        "https://lrclib.net/api/search",
-        500,
-        "Internal Error",
-        {},
-        None,
-    )
-    mocker.patch("urllib.request.urlopen", side_effect=mock_err)
+    request = httpx.Request("GET", "https://lrclib.net/api/search")
+    mock_resp = mocker.MagicMock(spec=httpx.Response)
+    mock_resp.status_code = 404
+    mock_resp.reason_phrase = "Not Found"
 
-    with pytest.raises(LyricsNetworkError):
+    # Construct the HTTPStatusError correctly
+    err = httpx.HTTPStatusError("Lyrics not found", request=request, response=mock_resp)
+    mock_resp.raise_for_status.side_effect = err
+
+    mock_get = mocker.patch("httpx.AsyncClient.get", new_callable=mocker.AsyncMock)
+    mock_get.return_value = mock_resp
+
+    with pytest.raises(LyricsNotFoundError):
         await service.get_lyrics("Artist", "Song")
+
+    # Should fail immediately on 404 and try the next variant, but if
+    # it also 404s, the entire service raises LyricsNotFoundError.
+    # Total calls should equal the number of variants tried (we have
+    # 1 variant for "Artist - Song").
+    # Wait, the build_lookup_variants for "Artist" and "Song" generates
+    # 2 unique variants:
+    # 1. ("Artist", "Song")
+    # 2. ("Artist", "Song") -> which is deduplicated.
+    # So actually only 1 variant is executed.
+    assert mock_get.call_count == 1
 
 
 @pytest.mark.asyncio
-async def test_service_network_error(
-    mocker: MockerFixture,
-) -> None:
-    """Test lookup during a connection failure."""
+async def test_service_http_500_transient_retry(mocker: MockerFixture) -> None:
+    """Test HTTP 500 error causes retry and eventually raises LyricsNetworkError."""
     service = LyricsService()
 
-    mock_err = urllib.error.URLError("Connection refused")
-    mocker.patch("urllib.request.urlopen", side_effect=mock_err)
+    request = httpx.Request("GET", "https://lrclib.net/api/search")
+    mock_resp = mocker.MagicMock(spec=httpx.Response)
+    mock_resp.status_code = 500
+    mock_resp.reason_phrase = "Internal Server Error"
+
+    err = httpx.HTTPStatusError("Server Error", request=request, response=mock_resp)
+    mock_resp.raise_for_status.side_effect = err
+
+    mock_get = mocker.patch("httpx.AsyncClient.get", new_callable=mocker.AsyncMock)
+    mock_get.return_value = mock_resp
+
+    # Speed up tests by patching asyncio.sleep to not delay
+    mocker.patch("asyncio.sleep", new_callable=mocker.AsyncMock)
 
     with pytest.raises(LyricsNetworkError):
         await service.get_lyrics("Artist", "Song")
+
+    # Verifies that it retries the 500 error up to 3 times for the first variant,
+    # then stops (due to network failure) and does not try other variants.
+    assert mock_get.call_count == 3
+
+
+@pytest.mark.asyncio
+async def test_service_dns_failure(mocker: MockerFixture) -> None:
+    """Test lookup handles DNS failures and raises LyricsNetworkError."""
+    service = LyricsService()
+
+    request = httpx.Request("GET", "https://lrclib.net/api/search")
+    # Wrap socket gaierror inside httpx.ConnectError
+    gai_err = socket.gaierror(-2, "Name or service not known")
+    conn_err = httpx.ConnectError("DNS failed", request=request)
+    conn_err.__cause__ = gai_err
+
+    mock_get = mocker.patch("httpx.AsyncClient.get", new_callable=mocker.AsyncMock)
+    mock_get.side_effect = conn_err
+    mocker.patch("asyncio.sleep", new_callable=mocker.AsyncMock)
+
+    with pytest.raises(LyricsNetworkError) as exc_info:
+        await service.get_lyrics("Artist", "Song")
+
+    assert "DNS" in str(exc_info.value)
+    assert mock_get.call_count == 3
+
+
+@pytest.mark.asyncio
+async def test_service_connection_refused(mocker: MockerFixture) -> None:
+    """Test lookup handles Connection Refused and raises LyricsNetworkError."""
+    service = LyricsService()
+
+    request = httpx.Request("GET", "https://lrclib.net/api/search")
+    refused_err = ConnectionRefusedError("Connection refused")
+    conn_err = httpx.ConnectError("Connection refused", request=request)
+    conn_err.__cause__ = refused_err
+
+    mock_get = mocker.patch("httpx.AsyncClient.get", new_callable=mocker.AsyncMock)
+    mock_get.side_effect = conn_err
+    mocker.patch("asyncio.sleep", new_callable=mocker.AsyncMock)
+
+    with pytest.raises(LyricsNetworkError) as exc_info:
+        await service.get_lyrics("Artist", "Song")
+
+    assert "refused" in str(exc_info.value).lower()
+    assert mock_get.call_count == 3
 
 
 @pytest.mark.asyncio
 async def test_service_timeout(mocker: MockerFixture) -> None:
-    """Test lookup timing out."""
+    """Test lookup handles request timeout and raises LyricsNetworkError."""
     service = LyricsService()
 
-    mocker.patch(
-        "urllib.request.urlopen",
-        side_effect=TimeoutError("Request timed out"),
-    )
+    request = httpx.Request("GET", "https://lrclib.net/api/search")
+    timeout_err = httpx.TimeoutException("Connection timed out", request=request)
 
-    with pytest.raises(LyricsNetworkError):
+    mock_get = mocker.patch("httpx.AsyncClient.get", new_callable=mocker.AsyncMock)
+    mock_get.side_effect = timeout_err
+    mocker.patch("asyncio.sleep", new_callable=mocker.AsyncMock)
+
+    with pytest.raises(LyricsNetworkError) as exc_info:
         await service.get_lyrics("Artist", "Song")
+
+    assert "timed out" in str(exc_info.value).lower()
+    assert mock_get.call_count == 3
 
 
 @pytest.mark.asyncio
-async def test_service_invalid_json(
-    mocker: MockerFixture,
-) -> None:
-    """Test lookup when server returns invalid JSON."""
+async def test_service_invalid_json(mocker: MockerFixture) -> None:
+    """Test lookup when response has invalid JSON format."""
     service = LyricsService()
 
-    mock_response = mocker.MagicMock()
-    mock_response.read.return_value = b"<html>server error</html>"
-    mock_response.__enter__ = mocker.Mock(return_value=mock_response)
-    mock_response.__exit__ = mocker.Mock(return_value=False)
-    mocker.patch("urllib.request.urlopen", return_value=mock_response)
+    mock_resp = mocker.MagicMock(spec=httpx.Response)
+    mock_resp.status_code = 200
+    mock_resp.text = "<html>Error</html>"
+    mock_resp.raise_for_status = mocker.Mock()
 
-    with pytest.raises(LyricsError):
+    mock_get = mocker.patch("httpx.AsyncClient.get", new_callable=mocker.AsyncMock)
+    mock_get.return_value = mock_resp
+
+    with pytest.raises(LyricsError) as exc_info:
         await service.get_lyrics("Artist", "Song")
+
+    assert "JSON" in str(exc_info.value)
 
 
 @pytest.mark.asyncio
 async def test_service_empty_inputs() -> None:
-    """Test lookup with empty inputs returns None."""
+    """Test lookup with empty inputs returns None without network calls."""
     service = LyricsService()
-
     assert await service.get_lyrics("   ", "Song") is None
     assert await service.get_lyrics("Artist", " ") is None
 
 
 @pytest.mark.asyncio
-async def test_service_retry_with_normalization(
-    mocker: MockerFixture,
-) -> None:
-    """Test that service retries with normalized metadata.
+async def test_service_progressive_retry_success(mocker: MockerFixture) -> None:
+    """Test progressive retry with normalization.
 
-    First call with raw metadata returns empty, second call
-    with cleaned metadata succeeds.
+    First query is noisy and returns empty, second query is clean and succeeds.
     """
     service = LyricsService()
 
     call_count = 0
 
-    def _mock_urlopen(
-        req: urllib.request.Request, *, timeout: float = 5.0
-    ) -> mocker.MagicMock:
+    async def _mock_get(url: str, headers: Any = None) -> httpx.Response:
         nonlocal call_count
         call_count += 1
-        mock_resp = mocker.MagicMock()
-        mock_resp.__enter__ = mocker.Mock(return_value=mock_resp)
-        mock_resp.__exit__ = mocker.Mock(return_value=False)
 
-        # Parse the URL to check the query
-        parsed = urllib.parse.urlparse(req.full_url)
-        params = urllib.parse.parse_qs(parsed.query)
-        track = params.get("track_name", [""])[0]
+        mock_resp = mocker.MagicMock(spec=httpx.Response)
+        mock_resp.status_code = 200
+        mock_resp.raise_for_status = mocker.Mock()
 
-        if "Official" in track:
-            # Raw noisy title → no results
-            mock_resp.read.return_value = _make_empty_response()
+        # If URL contains brackets, it's the raw query → return empty array
+        if "%28" in url or "(" in url:
+            mock_resp.text = "[]"
         else:
-            # Cleaned title → success
-            mock_resp.read.return_value = _make_lrclib_response(
-                artist="BMTH",
-                title="Drown",
-                plain="What doesn't kill you...",
+            # Normalized query → return successful payload
+            mock_resp.text = json.dumps(
+                _make_lrclib_response(
+                    artist="BMTH",
+                    title="Drown",
+                    plain="What doesn't kill you makes you wish you were dead",
+                )
             )
         return mock_resp
 
-    mocker.patch("urllib.request.urlopen", side_effect=_mock_urlopen)
+    mock_get = mocker.patch("httpx.AsyncClient.get", new_callable=mocker.AsyncMock)
+    mock_get.side_effect = _mock_get
 
     lyrics = await service.get_lyrics(
         "Bring Me The Horizon",
@@ -382,75 +454,71 @@ async def test_service_retry_with_normalization(
     )
 
     assert lyrics is not None
+    assert lyrics.artist == "BMTH"
+    assert lyrics.title == "Drown"
     assert "kill you" in lyrics.text
-    assert call_count >= 2
+    # 2 variants should have been tried:
+    # 1. ("Bring Me The Horizon", "Drown (Official Music Video)") -> 404 (empty)
+    # 2. ("Bring Me The Horizon", "Drown") -> Success
+    assert call_count == 2
 
 
 @pytest.mark.asyncio
-async def test_service_no_retry_on_network_error(
-    mocker: MockerFixture,
-) -> None:
-    """Test that network errors stop retries immediately.
-
-    When connectivity fails, retrying with different metadata
-    would be wasteful.
-    """
+async def test_service_network_error_halts_progression(mocker: MockerFixture) -> None:
+    """Test that a network error on the first attempt halts further variants."""
     service = LyricsService()
 
-    call_count = 0
+    request = httpx.Request("GET", "https://lrclib.net/api/search")
+    timeout_err = httpx.TimeoutException("Timed out", request=request)
 
-    def _mock_urlopen(
-        req: urllib.request.Request, *, timeout: float = 5.0
-    ) -> mocker.MagicMock:
-        nonlocal call_count
-        call_count += 1
-        raise urllib.error.URLError("Connection refused")
-
-    mocker.patch("urllib.request.urlopen", side_effect=_mock_urlopen)
+    mock_get = mocker.patch("httpx.AsyncClient.get", new_callable=mocker.AsyncMock)
+    mock_get.side_effect = timeout_err
+    mocker.patch("asyncio.sleep", new_callable=mocker.AsyncMock)
 
     with pytest.raises(LyricsNetworkError):
         await service.get_lyrics(
-            "Artist",
-            "Song (Official Video)",
+            "Hindia",
+            "Secukupnya (Official Video)",
         )
 
-    # Should only attempt once — network error stops retries
-    assert call_count == 1
+    # First variant is tried, fails after 3 connection retries,
+    # and halts. No subsequent variants are tried.
+    assert mock_get.call_count == 3
 
 
 @pytest.mark.asyncio
 async def test_service_skips_entries_without_plain_lyrics(
     mocker: MockerFixture,
 ) -> None:
-    """Test that entries without plainLyrics are skipped."""
+    """Test that entries without plain text lyrics are ignored."""
     service = LyricsService()
 
-    response = json.dumps(
-        [
-            {
-                "id": 1,
-                "trackName": "Song",
-                "artistName": "Artist",
-                "plainLyrics": None,
-                "syncedLyrics": "[00:01] synced only",
-            },
-            {
-                "id": 2,
-                "trackName": "Song",
-                "artistName": "Artist",
-                "plainLyrics": "Real lyrics here.",
-                "syncedLyrics": None,
-            },
-        ]
-    ).encode("utf-8")
+    payload = [
+        {
+            "id": 1,
+            "trackName": "Song",
+            "artistName": "Artist",
+            "plainLyrics": "",
+            "syncedLyrics": "[00:10] synced lyrics only",
+        },
+        {
+            "id": 2,
+            "trackName": "Song",
+            "artistName": "Artist",
+            "plainLyrics": "This is plain text lyrics.",
+            "syncedLyrics": None,
+        },
+    ]
 
-    mock_response = mocker.MagicMock()
-    mock_response.read.return_value = response
-    mock_response.__enter__ = mocker.Mock(return_value=mock_response)
-    mock_response.__exit__ = mocker.Mock(return_value=False)
-    mocker.patch("urllib.request.urlopen", return_value=mock_response)
+    mock_resp = mocker.MagicMock(spec=httpx.Response)
+    mock_resp.status_code = 200
+    mock_resp.text = json.dumps(payload)
+    mock_resp.raise_for_status = mocker.Mock()
+
+    mock_get = mocker.patch("httpx.AsyncClient.get", new_callable=mocker.AsyncMock)
+    mock_get.return_value = mock_resp
 
     lyrics = await service.get_lyrics("Artist", "Song")
 
     assert lyrics is not None
-    assert lyrics.text == "Real lyrics here."
+    assert lyrics.text == "This is plain text lyrics."

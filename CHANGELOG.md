@@ -80,4 +80,15 @@ This stable MVP release encapsulates the completed capabilities from Goals 1 thr
 - Implemented strict error boundaries separating network failures from missing lyrics to abort retries early during network outages.
 - Expanded test coverage in `tests/test_lyrics.py` to include real-world regression cases (such as Hindia and Bring Me The Horizon).
 
+## [Goal 11.2] — 2026-07-15
+
+### Added
+- Replaced blocking `urllib` calls inside `asyncio.to_thread` with native `httpx.AsyncClient` HTTP library.
+- Mitigated IPv6 connection hangs (Happy Eyeballs / DNS resolution failures) by binding transport to `local_address="0.0.0.0"` to force IPv4 socket connections.
+- Implemented structured connection-level retries (up to 3 attempts with 0.5s delay) for transient errors (ConnectTimeout, ReadTimeout, ConnectionRefusedError, 5xx server errors).
+- Prohibited connection-level retries on client errors (400, 404), raising immediate failures.
+- Expanded exceptions handling to correctly map ConnectTimeout, DNS resolution error (socket.gaierror), Connection Refused, and HTTP status codes to clean domain exceptions (`LyricsNetworkError`, `LyricsNotFoundError`, `LyricsError`).
+- Added robust mock tests in `tests/test_lyrics.py` covering gaierror, ConnectionRefusedError, TimeoutException, JSON decode errors, and retry-halting behavior.
+
+
 

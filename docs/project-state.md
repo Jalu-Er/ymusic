@@ -281,6 +281,25 @@ Completed
 
 ---
 
+## Goal 11.2
+
+Lyrics Reliability Improvement (Stabilization v2)
+
+Completed:
+
+- Replaced blocking `urllib` implementation with `httpx.AsyncClient` for native asynchronous HTTP requests, connection pooling, and proper keep-alive connection reuse.
+- Mitigated IPv6 connection hangs by forcing IPv4 socket routing via binding transport to `local_address="0.0.0.0"`.
+- Enhanced error handling to precisely distinguish ConnectTimeout, ReadTimeout, DNS failure (socket.gaierror), Connection Refused, Client errors (HTTP 400, 404), Transient Server Errors (HTTP 5xx), and JSON formatting failures.
+- Implemented a connection-level retry strategy with a maximum of 3 attempts and exponential backoff for transient errors only (timeout, DNS, connection failures, HTTP 5xx). Client errors (400, 404) fail immediately.
+- Improved logging to clearly display original query, attempt variants, retry counts, HTTP status response headers, and reasons for failure.
+- Rewrote unit and integration tests in `tests/test_lyrics.py` to mock `httpx.AsyncClient` and verify DNS failure, connection timeouts, refused connections, 404 immediate fail, and retry boundaries.
+
+Status:
+
+Completed
+
+---
+
 # Current Architecture
 
 Application
