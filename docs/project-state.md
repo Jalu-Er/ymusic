@@ -262,6 +262,25 @@ Completed
 
 ---
 
+## Goal 11.1
+
+Lyrics Reliability Improvement
+
+Completed:
+
+- Replaced lyrics.ovh provider with LRCLIB (lrclib.net) for significantly better coverage and reliability.
+- Created metadata normalizer module (`normalizer.py`) to clean YouTube-style titles and artist names.
+- Implemented progressive retry strategy with deduplication: raw metadata first, then normalized title, then normalized artist + title, then separator-extracted variants.
+- Network errors stop retries immediately (connectivity issue, not metadata issue).
+- Added 40+ new test cases covering normalization, retry behavior, provider fallback, and real-world regression cases (Hindia, BMTH).
+- Provider implementation remains encapsulated inside `LyricsService` — Application and UI unchanged.
+
+Status:
+
+Completed
+
+---
+
 # Current Architecture
 
 Application

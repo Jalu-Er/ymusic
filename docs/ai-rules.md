@@ -669,4 +669,23 @@ Avoid circular dependencies.
 
 Never introduce bidirectional imports.
 
+## External Provider Policy
+
+When integrating third-party services, choose providers based on engineering criteria rather than implementation convenience.
+
+Selection priorities:
+
+1. Reliability
+2. Long-term maintenance
+3. API stability
+4. Coverage and data quality
+5. Minimal dependencies
+6. No API key requirement whenever practical
+
+Service-specific logic must never leak outside the corresponding service package.
+
+Application and UI layers must remain provider-agnostic.
+
+Switching providers should only require modifications inside the service implementation.
+
 # End of Document

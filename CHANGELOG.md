@@ -71,3 +71,13 @@ This stable MVP release encapsulates the completed capabilities from Goals 1 thr
 - Configured manual vertical scrolling using `overflow-y: auto` in the CSS layout.
 - Added robust integration tests in `test_ui.py` covering successful lyrics load, failure state reporting, and task cancellation race mitigation.
 
+## [Goal 11.1] — 2026-07-15
+
+### Added
+- Replaced the lyrics provider with LRCLIB (`lrclib.net`) to significantly increase song and artist coverage.
+- Created `ymusic.lyrics.normalizer` for processing and cleaning YouTube-specific metadata noise (brackets, keywords like "Official Music Video", "audio", "remastered", and "featuring").
+- Implemented a progressive retry fallback search strategy to attempt searches with original metadata, normalized title, normalized artist + title, and split title fields.
+- Implemented strict error boundaries separating network failures from missing lyrics to abort retries early during network outages.
+- Expanded test coverage in `tests/test_lyrics.py` to include real-world regression cases (such as Hindia and Bring Me The Horizon).
+
+
