@@ -57,6 +57,7 @@ class PlaybackService:
         try:
             self._process = await asyncio.create_subprocess_exec(
                 *cmd,
+                stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL,
             )
@@ -136,6 +137,36 @@ class PlaybackService:
 
         self._state = PlaybackState.IDLE
         logger.info("Playback stopped and service is idle.")
+
+    async def pause(self) -> None:
+        """Pause playback if playing."""
+        if (
+            self._state == PlaybackState.PLAYING
+            and self._process
+            and self._process.stdin
+        ):
+            logger.info("Pausing playback.")
+            try:
+                self._process.stdin.write(b"cycle pause\n")
+                await self._process.stdin.drain()
+                self._state = PlaybackState.PAUSED
+            except Exception as e:
+                logger.exception("Failed to pause playback: %s", e)
+
+    async def resume(self) -> None:
+        """Resume playback if paused."""
+        if (
+            self._state == PlaybackState.PAUSED
+            and self._process
+            and self._process.stdin
+        ):
+            logger.info("Resuming playback.")
+            try:
+                self._process.stdin.write(b"cycle pause\n")
+                await self._process.stdin.drain()
+                self._state = PlaybackState.PLAYING
+            except Exception as e:
+                logger.exception("Failed to resume playback: %s", e)
 
     async def _monitor_process(self, process: asyncio.subprocess.Process) -> None:
         """Monitor the subprocess and transition state when it exits."""

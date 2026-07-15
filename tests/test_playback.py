@@ -9,6 +9,19 @@ from ymusic.playback.model import PlaybackState
 from ymusic.playback.service import PlaybackService
 
 
+class MockStream:
+    """Mock implementation of asyncio.StreamWriter."""
+
+    def __init__(self) -> None:
+        self.written_data = b""
+
+    def write(self, data: bytes) -> None:
+        self.written_data += data
+
+    async def drain(self) -> None:
+        pass
+
+
 class MockProcess:
     """Mock implementation of asyncio.subprocess.Process."""
 
@@ -19,6 +32,7 @@ class MockProcess:
         self._wait_called = False
         self._terminate_called = False
         self._kill_called = False
+        self.stdin = MockStream()
         self._wait_event = asyncio.Event()
         if startup_crash:
             self._wait_event.set()
@@ -65,6 +79,7 @@ async def test_play_success(mocker: MockerFixture) -> None:
         "mpv",
         "--no-video",
         "https://example.com/stream.mp3",
+        stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.DEVNULL,
     )
@@ -245,3 +260,33 @@ async def test_monitor_task_triggers_idle(mocker: MockerFixture) -> None:
     await asyncio.sleep(0.05)  # Let monitor task run
 
     assert service.state == PlaybackState.IDLE
+
+
+@pytest.mark.asyncio
+async def test_pause_resume(mocker: MockerFixture) -> None:
+    """Test pause and resume methods in PlaybackService."""
+    service = PlaybackService()
+    mock_proc = MockProcess(returncode=0, startup_crash=False)
+    mocker.patch("asyncio.create_subprocess_exec", return_value=mock_proc)
+
+    async def mock_wait_for_play(fut, timeout=None):
+        if timeout == 0.5:
+            raise TimeoutError()
+        if asyncio.iscoroutine(fut) or hasattr(fut, "__await__"):
+            return await fut
+        return fut
+
+    mocker.patch("asyncio.wait_for", side_effect=mock_wait_for_play)
+
+    await service.play("https://example.com/stream.mp3")
+    assert service.state == PlaybackState.PLAYING
+
+    # Test pause
+    await service.pause()
+    assert service.state == PlaybackState.PAUSED
+    assert mock_proc.stdin.written_data == b"cycle pause\n"
+
+    # Test resume
+    await service.resume()
+    assert service.state == PlaybackState.PLAYING
+    assert mock_proc.stdin.written_data == b"cycle pause\ncycle pause\n"

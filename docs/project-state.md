@@ -200,6 +200,27 @@ Completed
 
 ---
 
+## Goal 9
+
+Playback Controls
+
+Completed:
+
+- Pipe standard input (`stdin=asyncio.subprocess.PIPE`) for `mpv` process in `PlaybackService`.
+- Added async `pause()` and `resume()` to `PlaybackService` sending `cycle pause` to the process.
+- Implemented spacebar keypress handling in `YMusicApp` to toggle pause/resume.
+- Implemented 's' keypress handling to stop playback.
+- Implemented 'q' keypress handling to quit application.
+- Implemented 'Escape' keypress handling to cancel search tasks and reset the search input.
+- Added 'Paused' state to status polling and UI formatting.
+- Comprehensive testing in `test_playback.py` and `test_ui.py` covering pause, resume, stop, and key bindings.
+
+Status:
+
+Completed
+
+---
+
 # Current Architecture
 
 Application
@@ -357,10 +378,10 @@ Do not develop directly on main.
 
 Next Goal:
 
-Goal 9
+Goal 10
 
-Playback Controls & Experience (Milestone 0.2 deliverables)
+Playback Experience (Milestone 0.2 remaining: Progress bar, Volume, Queue)
 
-Only implement what is required by Goal 9.
+Only implement what is required by Goal 10.
 
 Nothing beyond that.

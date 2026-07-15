@@ -23,3 +23,15 @@ All notable changes to this project will be documented in this file.
 - Implemented graceful previous playback replacement that safely terminates old instances to prevent resource/zombie process leaks.
 - Added full integration tests in `tests/test_ui.py` validating play callbacks, starting/playing states, and error resilience.
 
+## [Goal 9] — 2026-07-15
+
+### Added
+- Configured the asynchronous `mpv` process to pipe stdin (`stdin=asyncio.subprocess.PIPE`) for terminal command execution.
+- Added `pause` and `resume` methods in `PlaybackService` that control `mpv` via stdin `cycle pause` commands.
+- Implemented spacebar keypress bindings mapping to `action_pause` to pause/resume playback.
+- Implemented `s` keypress binding mapping to `action_stop_playback` to stop playback.
+- Implemented `escape` keypress binding mapping to `action_cancel_search` to cancel running searches and clear/reset search inputs.
+- Extended the now-playing UI status check to support and render the `Paused` state.
+- Added test coverage in `test_playback.py` and `test_ui.py` verifying keyboard shortcut mapping, pause/resume execution, and search cancellation.
+
+

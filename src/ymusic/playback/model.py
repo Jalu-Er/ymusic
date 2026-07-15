@@ -9,5 +9,6 @@ class PlaybackState(Enum):
     IDLE = "idle"
     STARTING = "starting"
     PLAYING = "playing"
+    PAUSED = "paused"
     STOPPING = "stopping"
     FAILED = "failed"

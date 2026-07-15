@@ -43,6 +43,9 @@ class YMusicApp(App[None]):
         self,
         search_service: SearchService | None = None,
         play_callback: Callable[[SearchResult], Awaitable[None]] | None = None,
+        pause_callback: Callable[[], Awaitable[None]] | None = None,
+        resume_callback: Callable[[], Awaitable[None]] | None = None,
+        stop_callback: Callable[[], Awaitable[None]] | None = None,
         state_provider: Callable[[], PlaybackState] | None = None,
         *args: Any,  # noqa: ANN401
         **kwargs: Any,  # noqa: ANN401
@@ -51,6 +54,9 @@ class YMusicApp(App[None]):
         super().__init__(*args, **kwargs)
         self.search_service = search_service
         self.play_callback = play_callback
+        self.pause_callback = pause_callback
+        self.resume_callback = resume_callback
+        self.stop_callback = stop_callback
         self.state_provider = state_provider
         self._current_search_task: asyncio.Task[None] | None = None
         self._current_song: SearchResult | None = None
@@ -113,19 +119,9 @@ class YMusicApp(App[None]):
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("q", "quit", "Quit", show=True),
         Binding("space", "pause", "Pause/Resume", show=True),
-        Binding("/", "focus_search", "Search", show=True),
-        Binding("n", "next", "Next", show=True),
-        Binding("p", "previous", "Prev", show=True),
-        Binding("l", "toggle_lyrics", "Toggle Lyrics", show=True),
-        Binding("question_mark", "help", "Help", show=True),
-        Binding("left", "seek_backward", "Seek Back", show=False),
-        Binding("right", "seek_forward", "Seek Fwd", show=False),
-        Binding("up", "volume_up", "Vol Up", show=False),
-        Binding("down", "volume_down", "Vol Down", show=False),
-        Binding("a", "add_to_queue", "Add", show=False),
-        Binding("delete", "remove_from_queue", "Remove", show=False),
-        Binding("s", "shuffle", "Shuffle", show=False),
-        Binding("r", "repeat", "Repeat", show=False),
+        Binding("s", "stop_playback", "Stop", show=True),
+        Binding("/", "focus_search", "Search", show=False),
+        Binding("escape", "cancel_search", "Cancel Search", show=False),
     ]
 
     def compose(self) -> ComposeResult:
@@ -254,6 +250,10 @@ class YMusicApp(App[None]):
             status_widget.update(
                 f"Starting: {self._current_song.title} - {self._current_song.artist}"
             )
+        elif state == PlaybackState.PAUSED and self._current_song:
+            status_widget.update(
+                f"Paused: {self._current_song.title} - {self._current_song.artist}"
+            )
         elif state == PlaybackState.FAILED:
             status_widget.update("Failed")
         elif state == PlaybackState.STOPPING:
@@ -274,9 +274,32 @@ class YMusicApp(App[None]):
             title="Keyboard Shortcuts",
         )
 
-    def action_pause(self) -> None:
-        """Placeholder action for pausing/resuming playback."""
-        self.notify("Playback pause/resume requested.")
+    async def action_pause(self) -> None:
+        """Pause or resume playback."""
+        state = self.state_provider() if self.state_provider else PlaybackState.IDLE
+        if state == PlaybackState.PLAYING:
+            if self.pause_callback:
+                await self.pause_callback()
+        elif state == PlaybackState.PAUSED:
+            if self.resume_callback:
+                await self.resume_callback()
+
+    async def action_stop_playback(self) -> None:
+        """Stop playback."""
+        if self.stop_callback:
+            await self.stop_callback()
+
+    def action_cancel_search(self) -> None:
+        """Cancel the current search task and reset the search input."""
+        if self._current_search_task and not self._current_search_task.done():
+            self._current_search_task.cancel()
+            logger.info("Search task cancelled via Escape key.")
+            self.notify("Search cancelled.", severity="information")
+
+        search_input = self.query_one("#search-input", Input)
+        if search_input.has_focus:
+            search_input.value = ""
+            search_input.screen.focus_next()
 
     def action_next(self) -> None:
         """Placeholder action for playing the next song."""

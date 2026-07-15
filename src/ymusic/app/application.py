@@ -111,6 +111,9 @@ class Application:
         self.ui_app = YMusicApp(
             search_service=self.search_service,
             play_callback=self._play_song,
+            pause_callback=self._pause_song,
+            resume_callback=self._resume_song,
+            stop_callback=self._stop_song,
             state_provider=lambda: (
                 self.playback_service.state
                 if self.playback_service
@@ -130,6 +133,24 @@ class Application:
             await self.playback_service.play(result.url)
         except Exception as e:
             logger.exception("Failed to play song '%s': %s", result.title, e)
+
+    async def _pause_song(self) -> None:
+        """Handle pause requests from the UI by calling PlaybackService."""
+        if not self.playback_service:
+            return
+        await self.playback_service.pause()
+
+    async def _resume_song(self) -> None:
+        """Handle resume requests from the UI by calling PlaybackService."""
+        if not self.playback_service:
+            return
+        await self.playback_service.resume()
+
+    async def _stop_song(self) -> None:
+        """Handle stop requests from the UI by calling PlaybackService."""
+        if not self.playback_service:
+            return
+        await self.playback_service.stop()
 
     async def startup(self) -> None:
         """Execute the startup sequence."""

@@ -62,7 +62,8 @@ async def test_ui_action_placeholders() -> None:
         # Invoke all actions to verify they are wired up
         pilot.app.action_focus_search()
         pilot.app.action_help()
-        pilot.app.action_pause()
+        await pilot.app.action_pause()
+        await pilot.app.action_stop_playback()
         pilot.app.action_next()
         pilot.app.action_previous()
         pilot.app.action_seek_backward()
@@ -290,3 +291,64 @@ async def test_ui_play_failure(mocker: MockerFixture) -> None:
 
         now_playing = pilot.app.query_one("#now-playing-info", Static)
         assert now_playing.content == "Failed"
+
+
+@pytest.mark.asyncio
+async def test_ui_keyboard_controls(mocker: MockerFixture) -> None:
+    """Test space, s, and escape key bindings trigger correct callbacks."""
+    mock_search = mocker.MagicMock(spec=SearchService)
+
+    mock_play_callback = mocker.AsyncMock()
+    mock_pause_callback = mocker.AsyncMock()
+    mock_resume_callback = mocker.AsyncMock()
+    mock_stop_callback = mocker.AsyncMock()
+
+    playback_state = PlaybackState.PLAYING
+
+    app = YMusicApp(
+        search_service=mock_search,
+        play_callback=mock_play_callback,
+        pause_callback=mock_pause_callback,
+        resume_callback=mock_resume_callback,
+        stop_callback=mock_stop_callback,
+        state_provider=lambda: playback_state,
+    )
+
+    async with app.run_test() as pilot:
+        # Focus a widget that does not consume typing characters to test global bindings
+        pilot.app.query_one("#search-results").focus()
+
+        # Press Space while state is PLAYING -> should trigger pause_callback
+        await pilot.press("space")
+        await pilot.pause(0.01)
+        mock_pause_callback.assert_called_once()
+
+        # Change state to PAUSED
+        playback_state = PlaybackState.PAUSED
+
+        # Press Space while state is PAUSED -> should trigger resume_callback
+        await pilot.press("space")
+        await pilot.pause(0.01)
+        mock_resume_callback.assert_called_once()
+
+        # Press s -> should trigger stop_callback
+        await pilot.press("s")
+        await pilot.pause(0.01)
+        mock_stop_callback.assert_called_once()
+
+        # Press escape to cancel search
+        # Mock a running task
+        search_task = mocker.Mock(spec=asyncio.Task)
+        search_task.done = mocker.Mock(return_value=False)
+        pilot.app._current_search_task = search_task
+
+        search_input = pilot.app.query_one("#search-input", Input)
+        search_input.focus()
+        search_input.value = "some search text"
+
+        await pilot.press("escape")
+        await pilot.pause(0.01)
+
+        # Should cancel task and clear input
+        search_task.cancel.assert_called_once()
+        assert search_input.value == ""
