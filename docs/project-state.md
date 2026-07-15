@@ -1,13 +1,16 @@
 # Project State
 
 Last Updated:
-Goal 5 — Search Domain & Search Service
+Goal 10 — Lyrics Service
 
 Project Status:
 Active Development
 
 Current Milestone:
 0.1
+
+Current Stable Release:
+v0.1.0-mvp
 
 Repository:
 https://github.com/Jalu-Er/ymusic

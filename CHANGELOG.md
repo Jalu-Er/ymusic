@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## v0.1.0-mvp — 2026-07-15
+
+This stable MVP release encapsulates the completed capabilities from Goals 1 through 10, bringing the initial YouTube terminal music player to a fully functional state.
+
+### User-Visible Features
+- **YouTube Search**: Search for songs on YouTube directly from the terminal input box and view formatted query results.
+- **Background Audio Playback**: Instantly play any selected song from the results list in the background using the robust `mpv` engine.
+- **Keyboard-First Controls**:
+  - `Space` to toggle pausing and resuming of active audio.
+  - `s` to stop playback entirely.
+  - `q` to quit the application gracefully.
+  - `Esc` to cancel active search queries and clear the input field.
+  - `Enter` to submit search inputs or play a highlighted search result.
+- **Interactive Terminal UI**: Fully responsive TUI skeleton with layout panels (Header, Search input, Search results list, Now Playing status, and Footer helper).
+- **Plain Text Lyrics Lookup**: Retrieve plain text lyrics for any song (by artist and title) via a lightweight, public, and stable API.
+
+
 ## [Goal 7] — 2026-07-15
 
 ### Added
