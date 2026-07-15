@@ -8,6 +8,11 @@ import urllib.parse
 import urllib.request
 from typing import Final
 
+from ymusic.lyrics.exceptions import (
+    LyricsError,
+    LyricsNetworkError,
+    LyricsNotFoundError,
+)
 from ymusic.lyrics.model import Lyrics
 
 logger = logging.getLogger("ymusic.lyrics")
@@ -76,15 +81,17 @@ class LyricsService:
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 logger.info("Lyrics not found (404) for: %s - %s", artist, title)
-            else:
-                logger.error(
-                    "HTTP error %s when fetching lyrics for %s - %s: %s",
-                    e.code,
-                    artist,
-                    title,
-                    e.reason,
-                )
-            return None
+                raise LyricsNotFoundError(
+                    f"Lyrics not found for {artist} - {title}"
+                ) from e
+            logger.error(
+                "HTTP error %s when fetching lyrics for %s - %s: %s",
+                e.code,
+                artist,
+                title,
+                e.reason,
+            )
+            raise LyricsNetworkError(f"HTTP error {e.code}: {e.reason}") from e
         except urllib.error.URLError as e:
             logger.error(
                 "Network connection error when fetching lyrics for %s - %s: %s",
@@ -92,7 +99,7 @@ class LyricsService:
                 title,
                 e.reason,
             )
-            return None
+            raise LyricsNetworkError(f"Connection error: {e.reason}") from e
         except TimeoutError as e:
             logger.error(
                 "Timeout when fetching lyrics for %s - %s: %s",
@@ -100,7 +107,7 @@ class LyricsService:
                 title,
                 e,
             )
-            return None
+            raise LyricsNetworkError("Connection timeout") from e
         except json.JSONDecodeError as e:
             logger.error(
                 "Invalid JSON response when fetching lyrics for %s - %s: %s",
@@ -108,7 +115,7 @@ class LyricsService:
                 title,
                 e,
             )
-            return None
+            raise LyricsError("Invalid response format") from e
         except Exception as e:
             logger.exception(
                 "Unexpected error when fetching lyrics for %s - %s: %s",
@@ -116,4 +123,4 @@ class LyricsService:
                 title,
                 e,
             )
-            return None
+            raise LyricsError(f"Unexpected error: {e}") from e

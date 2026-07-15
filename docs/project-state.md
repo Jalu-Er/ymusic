@@ -243,6 +243,25 @@ Completed
 
 ---
 
+## Goal 11
+
+Lyrics UI Integration
+
+Completed:
+
+- Configured `YMusicApp` constructor to accept an injected `lyrics_callback` (decoupled from backend services).
+- Implemented `self._lyrics_task` tracking and automated task cancellation for obsolete song lyric requests.
+- Integrated lyrics loading states: immediately renders "Loading lyrics..." on selection, and updates to "Lyrics not found." or "Network error." on errors.
+- Handled race conditions by validating that the fetched song details match `self._current_song` before updating the static TUI label.
+- Configured `#lyrics-container` TUI widget with `overflow-y: auto` for manual vertical scrolling.
+- Added comprehensive integration tests in `tests/test_ui.py` covering successful rendering, error scenarios, and task cancellation race mitigation.
+
+Status:
+
+Completed
+
+---
+
 # Current Architecture
 
 Application
@@ -401,10 +420,10 @@ Do not develop directly on main.
 
 Next Goal:
 
-Goal 11
+Goal 12
 
-Lyrics TUI Integration (Milestone 0.3 remaining)
+Playback Experience (Milestone 0.2 remaining: Progress bar, Volume, Queue)
 
-Only implement what is required by Goal 11.
+Only implement what is required by Goal 12.
 
 Nothing beyond that.

@@ -6,6 +6,7 @@ import signal
 import sys
 
 from ymusic.config import Configuration, load_config, resolve_config_path
+from ymusic.lyrics.service import LyricsService
 from ymusic.playback.model import PlaybackState
 from ymusic.playback.service import PlaybackService
 from ymusic.search.model import SearchResult
@@ -26,6 +27,7 @@ class Application:
         self.config: Configuration | None = None
         self.search_service: SearchService | None = None
         self.playback_service: PlaybackService | None = None
+        self.lyrics_service: LyricsService | None = None
         self.ui_app: YMusicApp | None = None
 
         # Setup fallback stream logging for early startup phase
@@ -103,6 +105,7 @@ class Application:
         logger.info("Initializing application services...")
         self.search_service = SearchService()
         self.playback_service = PlaybackService()
+        self.lyrics_service = LyricsService()
         logger.info("Application services initialized.")
 
     def _initialize_ui(self) -> None:
@@ -114,6 +117,7 @@ class Application:
             pause_callback=self._pause_song,
             resume_callback=self._resume_song,
             stop_callback=self._stop_song,
+            lyrics_callback=self._fetch_lyrics,
             state_provider=lambda: (
                 self.playback_service.state
                 if self.playback_service
@@ -121,6 +125,22 @@ class Application:
             ),
         )
         logger.info("User interface initialized.")
+
+    async def _fetch_lyrics(self, artist: str, title: str) -> str | None:
+        """Fetch plain lyrics for the song using the LyricsService.
+
+        Args:
+            artist: The artist name.
+            title: The song title.
+
+        Returns:
+            str | None: The lyrics text, or None if unavailable.
+        """
+        if not self.lyrics_service:
+            logger.warning("Lyrics service not initialized.")
+            return None
+        lyrics_obj = await self.lyrics_service.get_lyrics(artist, title)
+        return lyrics_obj.text if lyrics_obj else None
 
     async def _play_song(self, result: SearchResult) -> None:
         """Handle playback requests from the UI by calling PlaybackService."""

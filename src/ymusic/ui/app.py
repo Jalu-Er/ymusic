@@ -10,6 +10,10 @@ from textual.binding import Binding, BindingType
 from textual.containers import Container, Horizontal, Vertical
 from textual.widgets import Footer, Header, Input, Label, ListItem, ListView, Static
 
+from ymusic.lyrics.exceptions import (
+    LyricsNetworkError,
+    LyricsNotFoundError,
+)
 from ymusic.playback.model import PlaybackState
 from ymusic.search.model import SearchResult
 from ymusic.search.service import SearchService
@@ -46,6 +50,7 @@ class YMusicApp(App[None]):
         pause_callback: Callable[[], Awaitable[None]] | None = None,
         resume_callback: Callable[[], Awaitable[None]] | None = None,
         stop_callback: Callable[[], Awaitable[None]] | None = None,
+        lyrics_callback: Callable[[str, str], Awaitable[str | None]] | None = None,
         state_provider: Callable[[], PlaybackState] | None = None,
         *args: Any,  # noqa: ANN401
         **kwargs: Any,  # noqa: ANN401
@@ -57,9 +62,11 @@ class YMusicApp(App[None]):
         self.pause_callback = pause_callback
         self.resume_callback = resume_callback
         self.stop_callback = stop_callback
+        self.lyrics_callback = lyrics_callback
         self.state_provider = state_provider
         self._current_search_task: asyncio.Task[None] | None = None
         self._current_song: SearchResult | None = None
+        self._lyrics_task: asyncio.Task[None] | None = None
 
     def on_mount(self) -> None:
         """Called when the app is mounted."""
@@ -99,6 +106,7 @@ class YMusicApp(App[None]):
         padding-left: 1;
         padding-right: 1;
         margin-top: 1;
+        overflow-y: auto;
     }
 
     .section-title {
@@ -231,11 +239,80 @@ class YMusicApp(App[None]):
             item = event.item
             if isinstance(item, SearchResultItem):
                 self._current_song = item.result
+                self._load_lyrics(item.result.artist, item.result.title)
                 if self.play_callback:
                     try:
                         await self.play_callback(item.result)
                     except Exception as e:
                         logger.error("Error executing playback callback: %s", e)
+
+    def _load_lyrics(self, artist: str, title: str) -> None:
+        """Asynchronously load lyrics for the song, cancelling any pending request."""
+        if self._lyrics_task and not self._lyrics_task.done():
+            self._lyrics_task.cancel()
+            logger.info("Cancelled pending lyrics task.")
+
+        try:
+            self.query_one("#lyrics-info", Static).update("Loading lyrics...")
+        except Exception:
+            logger.warning("Could not update #lyrics-info status to loading.")
+
+        self._lyrics_task = asyncio.create_task(self._fetch_lyrics_async(artist, title))
+
+    async def _fetch_lyrics_async(self, artist: str, title: str) -> None:
+        """Fetch lyrics and update the UI panel, handling errors gracefully."""
+        if not self.lyrics_callback:
+            try:
+                self.query_one("#lyrics-info", Static).update("Lyrics unavailable")
+            except Exception:
+                pass
+            return
+
+        try:
+            result = await self.lyrics_callback(artist, title)
+            if (
+                self._current_song
+                and self._current_song.artist == artist
+                and self._current_song.title == title
+            ):
+                if result:
+                    self.query_one("#lyrics-info", Static).update(result)
+                else:
+                    self.query_one("#lyrics-info", Static).update("Lyrics not found.")
+        except asyncio.CancelledError:
+            logger.info("Lyrics fetch for %s - %s was cancelled.", artist, title)
+            raise
+        except LyricsNotFoundError:
+            if (
+                self._current_song
+                and self._current_song.artist == artist
+                and self._current_song.title == title
+            ):
+                try:
+                    self.query_one("#lyrics-info", Static).update("Lyrics not found.")
+                except Exception:
+                    pass
+        except LyricsNetworkError:
+            if (
+                self._current_song
+                and self._current_song.artist == artist
+                and self._current_song.title == title
+            ):
+                try:
+                    self.query_one("#lyrics-info", Static).update("Network error.")
+                except Exception:
+                    pass
+        except Exception as e:
+            logger.error("Unexpected error fetching lyrics: %s", e)
+            if (
+                self._current_song
+                and self._current_song.artist == artist
+                and self._current_song.title == title
+            ):
+                try:
+                    self.query_one("#lyrics-info", Static).update("Lyrics not found.")
+                except Exception:
+                    pass
 
     def _update_status(self) -> None:
         """Update the now-playing status text based on playback state."""
@@ -289,6 +366,12 @@ class YMusicApp(App[None]):
 
     async def action_stop_playback(self) -> None:
         """Stop playback."""
+        if self._lyrics_task and not self._lyrics_task.done():
+            self._lyrics_task.cancel()
+        try:
+            self.query_one("#lyrics-info", Static).update("Lyrics unavailable")
+        except Exception:
+            pass
         if self.stop_callback:
             await self.stop_callback()
 

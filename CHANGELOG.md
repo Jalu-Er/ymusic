@@ -60,3 +60,14 @@ This stable MVP release encapsulates the completed capabilities from Goals 1 thr
 - Leveraged `asyncio.to_thread` with built-in `urllib` to execute non-blocking, asynchronous HTTP lookups.
 - Implemented error handling for network connection, timeouts, unavailable lyrics, invalid JSON, and invalid inputs.
 - Created `tests/test_lyrics.py` verifying mock request operations (success, not found, internal HTTP error, network connection error, timeout, and malformed JSON).
+
+## [Goal 11] — 2026-07-15
+
+### Added
+- Injected `lyrics_callback` to `YMusicApp` constructor for presentation layer decoupling.
+- Implemented `self._lyrics_task` tracking to support auto-cancellation of obsolete requests.
+- Integrated lyrics loading, success, not found (LyricsNotFoundError), and network error (LyricsNetworkError) visual states in the TUI panel.
+- Added race condition prevention checking if current song matches before updating lyrics.
+- Configured manual vertical scrolling using `overflow-y: auto` in the CSS layout.
+- Added robust integration tests in `test_ui.py` covering successful lyrics load, failure state reporting, and task cancellation race mitigation.
+

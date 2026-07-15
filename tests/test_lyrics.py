@@ -6,6 +6,7 @@ import urllib.request
 import pytest
 from pytest_mock import MockerFixture
 
+from ymusic.lyrics import LyricsError, LyricsNetworkError, LyricsNotFoundError
 from ymusic.lyrics.model import Lyrics
 from ymusic.lyrics.service import LyricsService
 
@@ -48,8 +49,8 @@ async def test_lyrics_lookup_not_found(mocker: MockerFixture) -> None:
     )
     mocker.patch("urllib.request.urlopen", side_effect=mock_err)
 
-    lyrics = await service.get_lyrics("Fake", "Song")
-    assert lyrics is None
+    with pytest.raises(LyricsNotFoundError):
+        await service.get_lyrics("Fake", "Song")
 
 
 @pytest.mark.asyncio
@@ -62,8 +63,8 @@ async def test_lyrics_lookup_http_error_other(mocker: MockerFixture) -> None:
     )
     mocker.patch("urllib.request.urlopen", side_effect=mock_err)
 
-    lyrics = await service.get_lyrics("Artist", "Song")
-    assert lyrics is None
+    with pytest.raises(LyricsNetworkError):
+        await service.get_lyrics("Artist", "Song")
 
 
 @pytest.mark.asyncio
@@ -74,8 +75,8 @@ async def test_lyrics_lookup_network_error(mocker: MockerFixture) -> None:
     mock_err = urllib.error.URLError("Connection refused")
     mocker.patch("urllib.request.urlopen", side_effect=mock_err)
 
-    lyrics = await service.get_lyrics("Artist", "Song")
-    assert lyrics is None
+    with pytest.raises(LyricsNetworkError):
+        await service.get_lyrics("Artist", "Song")
 
 
 @pytest.mark.asyncio
@@ -88,8 +89,8 @@ async def test_lyrics_lookup_timeout(mocker: MockerFixture) -> None:
         side_effect=TimeoutError("Request timed out"),
     )
 
-    lyrics = await service.get_lyrics("Artist", "Song")
-    assert lyrics is None
+    with pytest.raises(LyricsNetworkError):
+        await service.get_lyrics("Artist", "Song")
 
 
 @pytest.mark.asyncio
@@ -102,8 +103,8 @@ async def test_lyrics_lookup_invalid_json(mocker: MockerFixture) -> None:
     mock_response.__enter__.return_value = mock_response
     mocker.patch("urllib.request.urlopen", return_value=mock_response)
 
-    lyrics = await service.get_lyrics("Artist", "Song")
-    assert lyrics is None
+    with pytest.raises(LyricsError):
+        await service.get_lyrics("Artist", "Song")
 
 
 @pytest.mark.asyncio

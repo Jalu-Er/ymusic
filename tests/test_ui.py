@@ -6,6 +6,7 @@ import pytest
 from pytest_mock import MockerFixture
 from textual.widgets import Input, Label, ListView, Static
 
+from ymusic.lyrics.exceptions import LyricsNetworkError, LyricsNotFoundError
 from ymusic.playback.model import PlaybackState
 from ymusic.search.model import SearchResult
 from ymusic.search.service import SearchService
@@ -352,3 +353,169 @@ async def test_ui_keyboard_controls(mocker: MockerFixture) -> None:
         # Should cancel task and clear input
         search_task.cancel.assert_called_once()
         assert search_input.value == ""
+
+
+@pytest.mark.asyncio
+async def test_ui_lyrics_flow_success(mocker: MockerFixture) -> None:
+    """Test successful lyrics flow and rendering."""
+    mock_search = mocker.MagicMock(spec=SearchService)
+    mock_search.search = mocker.AsyncMock(
+        return_value=[
+            SearchResult("id1", "My Title", "My Artist", 150, "http://youtube.com/id1")
+        ]
+    )
+
+    mock_lyrics_callback = mocker.AsyncMock(return_value="Line 1\nLine 2")
+
+    app = YMusicApp(
+        search_service=mock_search,
+        lyrics_callback=mock_lyrics_callback,
+    )
+
+    async with app.run_test() as pilot:
+        # Search and trigger play
+        search_input = pilot.app.query_one("#search-input", Input)
+        search_input.value = "test"
+        await pilot.press("enter")
+        await pilot.pause(0.1)
+
+        results_list = pilot.app.query_one("#search-results", ListView)
+        results_list.index = 0
+
+        # When select starts, immediately update to "Loading lyrics..."
+        # and trigger fetch
+        future: asyncio.Future[str | None] = asyncio.Future()
+
+        async def mock_cb(artist: str, title: str) -> str | None:
+            return await future
+
+        mock_lyrics_callback.side_effect = mock_cb
+
+        results_list.action_select_cursor()
+        await pilot.pause(0.01)
+
+        # Check that panel immediately displays Loading lyrics...
+        lyrics_info = pilot.app.query_one("#lyrics-info", Static)
+        assert lyrics_info.content == "Loading lyrics..."
+
+        # Resolve the lyrics promise
+        future.set_result("Line 1\nLine 2")
+        await pilot.pause(0.01)
+
+        # Check that lyrics render fully
+        assert lyrics_info.content == "Line 1\nLine 2"
+
+
+@pytest.mark.asyncio
+async def test_ui_lyrics_flow_failures(mocker: MockerFixture) -> None:
+    """Test lyrics errors display correct error messages in the UI."""
+    mock_search = mocker.MagicMock(spec=SearchService)
+    mock_search.search = mocker.AsyncMock(
+        return_value=[
+            SearchResult("id1", "My Title", "My Artist", 150, "http://youtube.com/id1")
+        ]
+    )
+
+    mock_lyrics_callback = mocker.AsyncMock()
+    app = YMusicApp(
+        search_service=mock_search,
+        lyrics_callback=mock_lyrics_callback,
+    )
+
+    async with app.run_test() as pilot:
+        # Search to populate list
+        search_input = pilot.app.query_one("#search-input", Input)
+        search_input.value = "test"
+        await pilot.press("enter")
+        await pilot.pause(0.1)
+
+        results_list = pilot.app.query_one("#search-results", ListView)
+
+        # Test case 1: Not Found
+        mock_lyrics_callback.side_effect = LyricsNotFoundError("Not found")
+        results_list.index = 0
+        results_list.action_select_cursor()
+        await pilot.pause(0.01)
+        lyrics_info = pilot.app.query_one("#lyrics-info", Static)
+        assert lyrics_info.content == "Lyrics not found."
+
+        # Test case 2: Network Error
+        mock_lyrics_callback.side_effect = LyricsNetworkError("Connection refused")
+        results_list.action_select_cursor()
+        await pilot.pause(0.01)
+        assert lyrics_info.content == "Network error."
+
+        # Test case 3: Other unexpected errors
+        mock_lyrics_callback.side_effect = RuntimeError("Crash")
+        results_list.action_select_cursor()
+        await pilot.pause(0.01)
+        assert lyrics_info.content == "Lyrics not found."
+
+
+@pytest.mark.asyncio
+async def test_ui_lyrics_cancellation_and_race_condition(mocker: MockerFixture) -> None:
+    """Test that playing a new song cancels pending lyrics and prevents race conditions.
+
+    Verifies task cancellation and race condition mitigation.
+    """
+    mock_search = mocker.MagicMock(spec=SearchService)
+    mock_search.search = mocker.AsyncMock(
+        return_value=[
+            SearchResult("id1", "Title A", "Artist A", 100, "http://y.c/a"),
+            SearchResult("id2", "Title B", "Artist B", 100, "http://y.c/b"),
+        ]
+    )
+
+    mock_lyrics_callback = mocker.AsyncMock()
+    app = YMusicApp(
+        search_service=mock_search,
+        lyrics_callback=mock_lyrics_callback,
+    )
+
+    async with app.run_test() as pilot:
+        search_input = pilot.app.query_one("#search-input", Input)
+        search_input.value = "test"
+        await pilot.press("enter")
+        await pilot.pause(0.1)
+
+        # Track callbacks
+        future_a: asyncio.Future[str | None] = asyncio.Future()
+        future_b: asyncio.Future[str | None] = asyncio.Future()
+
+        async def mock_callback(artist: str, title: str) -> str | None:
+            if artist == "Artist A":
+                return await future_a
+            return await future_b
+
+        mock_lyrics_callback.side_effect = mock_callback
+
+        results_list = pilot.app.query_one("#search-results", ListView)
+
+        # Select first song A
+        results_list.index = 0
+        results_list.action_select_cursor()
+        await pilot.pause(0.01)
+
+        lyrics_info = pilot.app.query_one("#lyrics-info", Static)
+        assert lyrics_info.content == "Loading lyrics..."
+        assert pilot.app._lyrics_task is not None
+        old_task = pilot.app._lyrics_task
+
+        # Select second song B
+        results_list.index = 1
+        results_list.action_select_cursor()
+        await pilot.pause(0.01)
+
+        # Old task should be cancelled
+        assert old_task.cancelled() is True
+
+        # Set old task's future result if not cancelled (should be cancelled
+        # by task cancellation)
+        if not future_a.cancelled():
+            future_a.set_result("Lyrics for A")
+        # Resolve new task's future B
+        if not future_b.cancelled():
+            future_b.set_result("Lyrics for B")
+        await pilot.pause(0.01)
+
+        assert lyrics_info.content == "Lyrics for B"
