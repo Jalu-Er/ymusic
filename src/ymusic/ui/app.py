@@ -240,7 +240,10 @@ class YMusicApp(App[None]):
     def _update_status(self) -> None:
         """Update the now-playing status text based on playback state."""
         state = self.state_provider() if self.state_provider else PlaybackState.IDLE
-        status_widget = self.query_one("#now-playing-info", Static)
+        try:
+            status_widget = self.query_one("#now-playing-info", Static)
+        except Exception:
+            return
 
         if state == PlaybackState.PLAYING and self._current_song:
             status_widget.update(

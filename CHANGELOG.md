@@ -34,4 +34,12 @@ All notable changes to this project will be documented in this file.
 - Extended the now-playing UI status check to support and render the `Paused` state.
 - Added test coverage in `test_playback.py` and `test_ui.py` verifying keyboard shortcut mapping, pause/resume execution, and search cancellation.
 
+## [Goal 10] — 2026-07-15
 
+### Added
+- Created new `ymusic.lyrics` package.
+- Implemented `Lyrics` domain model to represent plain song lyrics.
+- Created `LyricsService` using `lyrics.ovh` public API.
+- Leveraged `asyncio.to_thread` with built-in `urllib` to execute non-blocking, asynchronous HTTP lookups.
+- Implemented error handling for network connection, timeouts, unavailable lyrics, invalid JSON, and invalid inputs.
+- Created `tests/test_lyrics.py` verifying mock request operations (success, not found, internal HTTP error, network connection error, timeout, and malformed JSON).

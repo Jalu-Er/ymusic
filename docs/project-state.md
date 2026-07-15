@@ -221,6 +221,25 @@ Completed
 
 ---
 
+## Goal 10
+
+Lyrics Service
+
+Completed:
+
+- Created `ymusic.lyrics` package comprising:
+  - `Lyrics` domain model (artist, title, text).
+  - `LyricsService` using `lyrics.ovh` public API.
+- Implemented asynchronous, non-blocking HTTP requests using `urllib` inside `asyncio.to_thread`.
+- Implemented robust error handling for network errors, HTTP errors (404 and others), timeouts, invalid JSON formatting, and empty inputs.
+- Created `tests/test_lyrics.py` unit tests with complete mocks for `urllib.request.urlopen` verifying successful lookup, not found, HTTP error, network failure, timeout, invalid JSON, and input validation.
+
+Status:
+
+Completed
+
+---
+
 # Current Architecture
 
 Application
@@ -251,6 +270,7 @@ src/ymusic/
 - config/
 - search/
 - playback/
+- lyrics/
 - ui/
 
 No additional packages should be introduced unless required by a milestone.
@@ -378,10 +398,10 @@ Do not develop directly on main.
 
 Next Goal:
 
-Goal 10
+Goal 11
 
-Playback Experience (Milestone 0.2 remaining: Progress bar, Volume, Queue)
+Lyrics TUI Integration (Milestone 0.3 remaining)
 
-Only implement what is required by Goal 10.
+Only implement what is required by Goal 11.
 
 Nothing beyond that.
