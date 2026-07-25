@@ -90,5 +90,16 @@ This stable MVP release encapsulates the completed capabilities from Goals 1 thr
 - Expanded exceptions handling to correctly map ConnectTimeout, DNS resolution error (socket.gaierror), Connection Refused, and HTTP status codes to clean domain exceptions (`LyricsNetworkError`, `LyricsNotFoundError`, `LyricsError`).
 - Added robust mock tests in `tests/test_lyrics.py` covering gaierror, ConnectionRefusedError, TimeoutException, JSON decode errors, and retry-halting behavior.
 
+## [Goal 11.3] — 2026-07-26
+
+### Added
+- Migrated the playback backend interface from standard input (`stdin`) pipe commands to the officially supported Unix domain socket JSON IPC interface.
+- Programmed automatic socket path generation under `/tmp` with automated file exists polling during mpv startup.
+- Designed an internal `_send_command` JSON payload helper inside `PlaybackService` supporting Pause, Resume, and Stop commands.
+- Implemented robust subprocess lifecycle management and Unix domain connection closing inside `stop()`, including unlinking socket files and killing processes that hang during exit.
+- Improved asynchronous task management (background task tracking) to eliminate memory leaks and race conditions between monitor tasks and UI playback operations.
+- Rewrote the unit and integration test suite in `tests/test_playback.py` mocking Unix stream readers, writers, and subprocess wait functions, achieving 100% unit test success.
+
+
 
 

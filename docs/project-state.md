@@ -300,6 +300,26 @@ Completed
 
 ---
 
+## Goal 11.3
+
+Playback Backend Stabilization & MPV IPC Migration
+
+Completed:
+
+- Migrated the `PlaybackService` backend from stdin command writing to Unix domain socket IPC.
+- Launched `mpv` with `--input-ipc-server` flag and managed socket creation checks dynamically.
+- Implemented asynchronus connection handling via `asyncio.open_unix_connection` inside `PlaybackService`.
+- Created an internal `_send_command` helper supporting pause, resume, stop, and clean extensibility.
+- Added comprehensive lifecycle cleanup in `stop()` that cancels monitor and reader tasks, unlinks socket files, closes writer sockets, and terminates/kills the `mpv` subprocess cleanly.
+- Resolved race conditions between monitor tasks, stop commands, and repeated plays by tracking stopping/failed states and using background task sets.
+- Rewrote unit and integration tests in `tests/test_playback.py` mocking Unix socket connections, processes, unlinks, and startup crash/timeout behaviors.
+
+Status:
+
+Completed
+
+---
+
 # Current Architecture
 
 Application
