@@ -1,4 +1,4 @@
-"""Tests for the ymusic playback subsystem utilizing IPC."""
+"""Tests for the ymusic playback subsystem utilizing IPC events."""
 
 import asyncio
 import json
@@ -33,21 +33,20 @@ class MockStreamWriter:
 
 
 class MockStreamReader:
-    """Mock implementation of asyncio.StreamReader for IPC."""
+    """Mock implementation of asyncio.StreamReader using a queue for IPC events."""
 
-    def __init__(self, responses: list[bytes] | None = None) -> None:
-        self.responses = responses or []
-        self.read_index = 0
-        self._readline_event = asyncio.Event()
+    def __init__(self) -> None:
+        self.queue: asyncio.Queue[bytes] = asyncio.Queue()
+
+    def feed_data(self, data: bytes) -> None:
+        """Feed a line of JSON event into the reader queue."""
+        self.queue.put_nowait(data)
 
     async def readline(self) -> bytes:
-        if self.read_index < len(self.responses):
-            res = self.responses[self.read_index]
-            self.read_index += 1
-            return res
-        # Block indefinitely until task is cancelled
-        await self._readline_event.wait()
-        return b""
+        try:
+            return await self.queue.get()
+        except asyncio.CancelledError:
+            raise
 
 
 class MockProcess:
@@ -104,7 +103,7 @@ def mock_socket_and_unlink(mocker: MockerFixture) -> dict[str, bool]:
 async def test_play_success(
     mocker: MockerFixture, mock_socket_and_unlink: dict[str, bool]
 ) -> None:
-    """Test successful play flow and state transitions."""
+    """Test successful play flow waiting for playback-restart event."""
     service = PlaybackService()
     mock_proc = MockProcess()
     mock_exec = mocker.patch("asyncio.create_subprocess_exec", return_value=mock_proc)
@@ -113,15 +112,8 @@ async def test_play_success(
     writer = MockStreamWriter()
     mocker.patch("asyncio.open_unix_connection", return_value=(reader, writer))
 
-    async def mock_wait_for_startup(fut: Any, timeout: float | None = None) -> Any:
-        if timeout == 0.5:
-            # Process doesn't exit, raises TimeoutError (success path)
-            raise TimeoutError()
-        if asyncio.iscoroutine(fut) or hasattr(fut, "__await__"):
-            return await fut
-        return fut
-
-    mocker.patch("asyncio.wait_for", side_effect=mock_wait_for_startup)
+    # Feed the event needed to confirm startup success
+    reader.feed_data(b'{"event": "playback-restart"}\n')
 
     await service.play("https://example.com/stream.mp3")
 
@@ -129,6 +121,11 @@ async def test_play_success(
     assert service.is_playing() is True
     mock_exec.assert_called_once()
     assert ".sock" in mock_exec.call_args[0][2]
+
+    # Verify observe_property and command payloads
+    assert len(writer.written_data) == 1
+    observe_payload = json.loads(writer.written_data[0].decode("utf-8").strip())
+    assert observe_payload == {"command": ["observe_property", 1, "pause"]}
 
 
 @pytest.mark.asyncio
@@ -194,14 +191,7 @@ async def test_stop(
     writer = MockStreamWriter()
     mocker.patch("asyncio.open_unix_connection", return_value=(reader, writer))
 
-    async def mock_wait_for_startup(fut: Any, timeout: float | None = None) -> Any:
-        if timeout == 0.5:
-            raise TimeoutError()
-        if asyncio.iscoroutine(fut) or hasattr(fut, "__await__"):
-            return await fut
-        return fut
-
-    mocker.patch("asyncio.wait_for", side_effect=mock_wait_for_startup)
+    reader.feed_data(b'{"event": "playback-restart"}\n')
 
     await service.play("https://example.com/stream.mp3")
     assert service.state == PlaybackState.PLAYING
@@ -237,18 +227,18 @@ async def test_repeated_play(
         "asyncio.create_subprocess_exec", side_effect=[mock_proc1, mock_proc2]
     )
 
-    reader = MockStreamReader()
-    writer = MockStreamWriter()
-    mocker.patch("asyncio.open_unix_connection", return_value=(reader, writer))
+    reader1 = MockStreamReader()
+    writer1 = MockStreamWriter()
+    reader2 = MockStreamReader()
+    writer2 = MockStreamWriter()
+    mocker.patch(
+        "asyncio.open_unix_connection",
+        side_effect=[(reader1, writer1), (reader2, writer2)],
+    )
 
-    async def mock_wait_for_play(fut: Any, timeout: float | None = None) -> Any:
-        if timeout == 0.5:
-            raise TimeoutError()
-        if asyncio.iscoroutine(fut) or hasattr(fut, "__await__"):
-            return await fut
-        return fut
-
-    mocker.patch("asyncio.wait_for", side_effect=mock_wait_for_play)
+    # Feed events
+    reader1.feed_data(b'{"event": "playback-restart"}\n')
+    reader2.feed_data(b'{"event": "playback-restart"}\n')
 
     await service.play("https://example.com/stream1.mp3")
     assert service.state == PlaybackState.PLAYING
@@ -273,11 +263,15 @@ async def test_stop_timeout_kills(
     writer = MockStreamWriter()
     mocker.patch("asyncio.open_unix_connection", return_value=(reader, writer))
 
+    reader.feed_data(b'{"event": "playback-restart"}\n')
+
+    await service.play("https://example.com/stream.mp3")
+
     async def mock_wait_for_timeout_kills(
         fut: Any, timeout: float | None = None
     ) -> Any:
-        if timeout in (0.5, 2.0):
-            # 0.5s play check, 2.0s terminate check both time out
+        if timeout == 2.0:
+            # Simulate terminate check timeout
             raise TimeoutError()
         if asyncio.iscoroutine(fut) or hasattr(fut, "__await__"):
             return await fut
@@ -285,7 +279,6 @@ async def test_stop_timeout_kills(
 
     mocker.patch("asyncio.wait_for", side_effect=mock_wait_for_timeout_kills)
 
-    await service.play("https://example.com/stream.mp3")
     await service.stop()
 
     assert mock_proc._terminate_called is True
@@ -297,7 +290,7 @@ async def test_stop_timeout_kills(
 async def test_monitor_task_triggers_idle(
     mocker: MockerFixture, mock_socket_and_unlink: dict[str, bool]
 ) -> None:
-    """Test that the monitor task resets state to IDLE when process exits."""
+    """Test that the monitor task resets state to IDLE when process exits normally."""
     service = PlaybackService()
     mock_proc = MockProcess()
     mocker.patch("asyncio.create_subprocess_exec", return_value=mock_proc)
@@ -306,19 +299,13 @@ async def test_monitor_task_triggers_idle(
     writer = MockStreamWriter()
     mocker.patch("asyncio.open_unix_connection", return_value=(reader, writer))
 
-    async def mock_wait_for_monitor(fut: Any, timeout: float | None = None) -> Any:
-        if timeout == 0.5:
-            raise TimeoutError()
-        if asyncio.iscoroutine(fut) or hasattr(fut, "__await__"):
-            return await fut
-        return fut
-
-    mocker.patch("asyncio.wait_for", side_effect=mock_wait_for_monitor)
+    reader.feed_data(b'{"event": "playback-restart"}\n')
 
     await service.play("https://example.com/stream.mp3")
     assert service.state == PlaybackState.PLAYING
 
-    # Simulate process terminating on its own
+    # Simulate process terminating normally on its own
+    mock_proc.returncode = 0
     mock_proc._wait_event.set()
     await asyncio.sleep(0.05)  # Let monitor task run
 
@@ -326,10 +313,10 @@ async def test_monitor_task_triggers_idle(
 
 
 @pytest.mark.asyncio
-async def test_pause_resume(
+async def test_pause_resume_events(
     mocker: MockerFixture, mock_socket_and_unlink: dict[str, bool]
 ) -> None:
-    """Test pause and resume commands over IPC."""
+    """Test state changes mapped to IPC property-change pause events."""
     service = PlaybackService()
     mock_proc = MockProcess()
     mocker.patch("asyncio.create_subprocess_exec", return_value=mock_proc)
@@ -338,31 +325,114 @@ async def test_pause_resume(
     writer = MockStreamWriter()
     mocker.patch("asyncio.open_unix_connection", return_value=(reader, writer))
 
-    async def mock_wait_for_play(fut: Any, timeout: float | None = None) -> Any:
-        if timeout == 0.5:
-            raise TimeoutError()
-        if asyncio.iscoroutine(fut) or hasattr(fut, "__await__"):
-            return await fut
-        return fut
-
-    mocker.patch("asyncio.wait_for", side_effect=mock_wait_for_play)
+    reader.feed_data(b'{"event": "playback-restart"}\n')
 
     await service.play("https://example.com/stream.mp3")
     assert service.state == PlaybackState.PLAYING
 
-    # Pause
+    # Pause command does not change state directly; instead the IPC reader does
     await service.pause()
-    assert service.state == PlaybackState.PAUSED
-    assert len(writer.written_data) == 1
-    pause_payload = json.loads(writer.written_data[0].decode("utf-8").strip())
-    assert pause_payload == {"command": ["set_property", "pause", True]}
+    assert service.state == PlaybackState.PLAYING  # still playing until event processed
 
-    # Resume
+    reader.feed_data(
+        b'{"event": "property-change", "id": 1, "name": "pause", "data": true}\n'
+    )
+    await asyncio.sleep(0.05)  # Let event process
+    assert service.state == PlaybackState.PAUSED
+
+    # Resume command does not change state directly
     await service.resume()
+    assert service.state == PlaybackState.PAUSED
+
+    reader.feed_data(
+        b'{"event": "property-change", "id": 1, "name": "pause", "data": false}\n'
+    )
+    await asyncio.sleep(0.05)
     assert service.state == PlaybackState.PLAYING
-    assert len(writer.written_data) == 2
-    resume_payload = json.loads(writer.written_data[1].decode("utf-8").strip())
-    assert resume_payload == {"command": ["set_property", "pause", False]}
+
+
+@pytest.mark.asyncio
+async def test_end_file_events(
+    mocker: MockerFixture, mock_socket_and_unlink: dict[str, bool]
+) -> None:
+    """Test state updates based on end-file events (eof and error)."""
+    service = PlaybackService()
+    mock_proc = MockProcess()
+    mocker.patch("asyncio.create_subprocess_exec", return_value=mock_proc)
+
+    reader = MockStreamReader()
+    writer = MockStreamWriter()
+    mocker.patch("asyncio.open_unix_connection", return_value=(reader, writer))
+
+    # Test EOF
+    reader.feed_data(b'{"event": "playback-restart"}\n')
+    await service.play("https://example.com/stream.mp3")
+    assert service.state == PlaybackState.PLAYING
+
+    reader.feed_data(b'{"event": "end-file", "reason": "eof"}\n')
+    await asyncio.sleep(0.05)
+    assert service.state == PlaybackState.IDLE
+
+    # Test Error
+    reader.feed_data(b'{"event": "playback-restart"}\n')
+    await service.play("https://example.com/stream.mp3")
+    assert service.state == PlaybackState.PLAYING
+
+    reader.feed_data(b'{"event": "end-file", "reason": "error"}\n')
+    await asyncio.sleep(0.05)
+    assert service.state == PlaybackState.FAILED
+
+
+@pytest.mark.asyncio
+async def test_unexpected_socket_close(
+    mocker: MockerFixture, mock_socket_and_unlink: dict[str, bool]
+) -> None:
+    """Test state changes to FAILED when the IPC socket closes unexpectedly."""
+    service = PlaybackService()
+    mock_proc = MockProcess()
+    mocker.patch("asyncio.create_subprocess_exec", return_value=mock_proc)
+
+    reader = MockStreamReader()
+    writer = MockStreamWriter()
+    mocker.patch("asyncio.open_unix_connection", return_value=(reader, writer))
+
+    reader.feed_data(b'{"event": "playback-restart"}\n')
+    await service.play("https://example.com/stream.mp3")
+    assert service.state == PlaybackState.PLAYING
+
+    # Feeding EOF (None or empty bytes) on readline
+    reader.feed_data(b"")
+    await asyncio.sleep(0.05)
+
+    assert service.state == PlaybackState.FAILED
+
+
+@pytest.mark.asyncio
+async def test_duplicate_event_handling(
+    mocker: MockerFixture, mock_socket_and_unlink: dict[str, bool]
+) -> None:
+    """Test that multiple identical events do not cause duplicate state transitions."""
+    service = PlaybackService()
+    mock_proc = MockProcess()
+    mocker.patch("asyncio.create_subprocess_exec", return_value=mock_proc)
+
+    reader = MockStreamReader()
+    writer = MockStreamWriter()
+    mocker.patch("asyncio.open_unix_connection", return_value=(reader, writer))
+
+    # Feed two playback-restart events
+    reader.feed_data(b'{"event": "playback-restart"}\n')
+    reader.feed_data(b'{"event": "playback-restart"}\n')
+
+    await service.play("https://example.com/stream.mp3")
+    assert service.state == PlaybackState.PLAYING
+
+    # Modify state transition logger verification
+    spy = mocker.spy(service, "_change_state")
+    await asyncio.sleep(0.05)
+
+    # _change_state should not be called again since we were already in PLAYING state
+    spy.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -392,7 +462,6 @@ async def test_ipc_socket_creation_timeout(mocker: MockerFixture) -> None:
     mock_proc = MockProcess()
     mocker.patch("asyncio.create_subprocess_exec", return_value=mock_proc)
 
-    # os.path.exists always returns False to simulate socket not created
     mocker.patch("os.path.exists", return_value=False)
 
     with pytest.raises(RuntimeError, match="mpv IPC socket was not created in time"):

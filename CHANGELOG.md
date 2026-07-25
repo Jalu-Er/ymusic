@@ -100,6 +100,18 @@ This stable MVP release encapsulates the completed capabilities from Goals 1 thr
 - Improved asynchronous task management (background task tracking) to eliminate memory leaks and race conditions between monitor tasks and UI playback operations.
 - Rewrote the unit and integration test suite in `tests/test_playback.py` mocking Unix stream readers, writers, and subprocess wait functions, achieving 100% unit test success.
 
+## [Goal 11.4] — 2026-07-26
+
+### Added
+- Replaced speculative local state management in `PlaybackService` with reactive state synchronization powered by real-time `mpv` JSON IPC events.
+- Registered observation of the `pause` property via `observe_property` on startup to receive unsolicited player status updates.
+- Refactored `play()` to cleanly block and await a confirmed `playback-restart` IPC event via `asyncio.Event`, avoiding generic sleep-based checks or active polling.
+- Implemented handler logic inside `_read_ipc` to translate `playback-restart`, `property-change` for pause, and `end-file` (eof, error, stop) events into clean `PlaybackState` transitions.
+- Covered unexpected socket closures and process EOFs by transitioning the state to `PlaybackState.FAILED` automatically.
+- Integrated a queue-based `MockStreamReader` in tests to asynchronously simulate stream events, expanding unit test scenarios to cover duplicate events, EOF socket errors, pause/resume, and crash transitions.
+- Adjusted status text mapping in UI to map `PlaybackState.IDLE` back to `"Nothing playing"`.
+
+
 
 
 

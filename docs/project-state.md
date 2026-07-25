@@ -320,6 +320,27 @@ Completed
 
 ---
 
+## Goal 11.4
+
+Playback State Synchronization
+
+Completed:
+
+- Migrated state updates from speculative local assumptions to reactive MPV event notifications.
+- Registered pause property observation with `mpv` (`observe_property` pause) during startup connection phase.
+- Modified the IPC socket reader (`_read_ipc`) to parse event notifications like `playback-restart`, `property-change` for pause, and `end-file` with reasons (eof, error, stop).
+- Implemented state transition callbacks and centralized state changes in `_change_state()` for clean, unified state updates.
+- Added `self._play_start_event` (`asyncio.Event`) inside `play()` to cleanly await confirmed rendering state (`PLAYING`) instead of using hardcoded sleeps or active polling.
+- Handled unexpected socket closure and mpv connection EOFs by mapping them to `PlaybackState.FAILED`.
+- Rewrote the unit and integration tests in `tests/test_playback.py` to use a queue-based `MockStreamReader`, testing pause/resume/end-file/error event handling, duplicate event deduplication, and socket termination cleanly.
+- Updated UI code in `src/ymusic/ui/app.py` to map `PlaybackState.IDLE` back to the `"Nothing playing"` status description to match elements compose.
+
+Status:
+
+Completed
+
+---
+
 # Current Architecture
 
 Application

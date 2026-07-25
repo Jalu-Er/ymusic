@@ -338,6 +338,8 @@ class YMusicApp(App[None]):
             status_widget.update("Failed")
         elif state == PlaybackState.STOPPING:
             status_widget.update("Stopped")
+        elif state == PlaybackState.IDLE:
+            status_widget.update("Nothing playing")
         else:
             status_widget.update("Stopped")
 

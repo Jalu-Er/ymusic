@@ -504,9 +504,11 @@ async def test_ui_lyrics_cancellation_and_race_condition(mocker: MockerFixture) 
         # Select second song B
         results_list.index = 1
         results_list.action_select_cursor()
-        await pilot.pause(0.01)
-
-        # Old task should be cancelled
+        # Wait for the old task to finish (it will raise CancelledError)
+        try:
+            await old_task
+        except asyncio.CancelledError:
+            pass
         assert old_task.cancelled() is True
 
         # Set old task's future result if not cancelled (should be cancelled
